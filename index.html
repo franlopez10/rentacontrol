@@ -20996,7 +20996,7 @@ async function v26Copias(){
 // ── Descargar una copia completa (las dos partes) a tu dispositivo ──
 function v26DescargarCopia(){
   const leer=k=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } };
-  const o={app:'RentaControl · Gentaury', version:'4.32', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
+  const o={app:'RentaControl · Gentaury', version:'4.33', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
   const blob=new Blob([JSON.stringify(o)],{type:'application/json'}), a=document.createElement('a'), d=new Date();
   a.href=URL.createObjectURL(blob); a.download='rentacontrol_copia_completa_'+d.v12Dia()+'_'+v26Hhmm(d).replace(':','')+'.json'; document.body.appendChild(a); a.click();
   setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(e){} },2000);
@@ -22690,9 +22690,13 @@ showApp=(function(prev){ return function(){ const r=prev.apply(this,arguments);
 cerrarSesion=(function(prev){ return function(){ V33.abierta=false; return prev.apply(this,arguments); }; })(cerrarSesion);
 
 // ── 3. Protecciones extra ──
-// Las pestañas que abre la app no pueden controlarla (window.opener)
+// Las webs externas que abre la app (WhatsApp, Gmail, Drive, Idealista, BOE…) no pueden controlarla (window.opener).
+// OJO: SOLO esas. La ventana de inicio de sesión de Google (accounts.google.com) NECESITA el opener para devolver el permiso
+// a la app (postMessage): en la 4.32 se cortaba también y «Conectar con Google Drive» se quedaba pensando. Lista cerrada.
+const V33_CORTAR=/^(wa\.me|api\.whatsapp\.com|web\.whatsapp\.com|mail\.google\.com|drive\.google\.com|docs\.google\.com|(www\.)?idealista\.com|(www\.)?boe\.es|sede\.agenciatributaria\.gob\.es|(www\.)?agenciatributaria\.es|(www\.)?ine\.es)$/i;
+function v33CortarOpener(u){ u=String(u==null?'':u).trim(); if(!/^https?:/i.test(u)) return false; let h=''; try{ h=new URL(u).hostname; }catch(e){ return false; } return V33_CORTAR.test(h); }
 (function(){ const o=window.open; if(typeof o!=='function'||o.__v33) return;
-  const w2=function(url){ const w=o.apply(window,arguments); try{ const u=String(url==null?'':url); if(w&&u&&!/^about:blank$/i.test(u)) w.opener=null; }catch(e){} return w; };
+  const w2=function(url){ const w=o.apply(window,arguments); try{ if(w&&v33CortarOpener(url)) w.opener=null; }catch(e){} return w; };
   w2.__v33=1; try{ window.open=w2; }catch(e){} })();
 // La app no se deja meter dentro de otra web (en GitHub Pages no se puede enviar la cabecera X-Frame-Options)
 (function(){ try{ if(window.top!==window.self){ document.documentElement.style.display='none'; try{ window.top.location.replace(window.self.location.href); }catch(e){} } }catch(e){ try{ document.documentElement.style.display='none'; }catch(x){} } })();
