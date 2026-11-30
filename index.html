@@ -15530,7 +15530,7 @@ function v9Flujos(){
     if(!cta){ if(/financiado/i.test(x.pago||'')) return; const tit=x.titular||x.ownerId||v9TitProp(x.propId,f), d=/efectivo/i.test(x.pago||'')?v9CtaDef(tit,'efectivo'):v9CtaDef(tit); cta=d?d.id:''; auto=true; }
     add(cta,f,-imp,'pago','Factura · '+(x.con||'')+(x.emp?' · '+x.emp:''),'compra',x.id,auto,x.creado||v15TsId(x.id)); });
   (D.gastos||[]).forEach(g=>{ const imp=+g.imp||0, f=g.fPago||g.fecha; if(!imp||!f) return; let cta=g.ctaId||'', auto=false;
-    if(!cta){ const h=g.cat==='Hipoteca'?(D.hipotecas||[]).find(x=>x.propId==g.propId):null; if(h&&h.ctaId) cta=h.ctaId; else { const d=v9CtaDef((h&&h.ownerId)||g.titular||v9TitProp(g.propId,f)); cta=d?d.id:''; } auto=true; }
+    if(!cta){ const h=g.cat==='Hipoteca'?((typeof v22HipDe==='function'?v22HipDe(g):null)||(D.hipotecas||[]).find(x=>x.propId==g.propId)):null; if(h&&h.ctaId&&v9Cta(h.ctaId)) cta=h.ctaId; else { const d=v9CtaDef((h&&(h.deudorId||h.ownerId))||g.titular||v9TitProp(g.propId,f)); cta=d?d.id:''; } auto=true; }   // v4.36: la cuota va a la cuenta de SU hipoteca (por la marca [cuota:id]), no a la de la primera hipoteca del piso
     add(cta,f,-imp,'pago','Gasto · '+(g.desc||g.cat||''),'gasto',g.id,auto,g.creado||v15TsId(g.id)); });
   (D.provisiones||[]).forEach(pv=>{ if(pv.ctaId&&pv.fecha&&+pv.imp>0) add(pv.ctaId,pv.fecha,+pv.imp,'cobro','Provisión de fondos de '+nombreC(pv.aportante),'prov',pv.id,false,v15TsId(pv.id)); });
   v9Ctas().forEach(c=>(c.movs||[]).forEach(m=>{ const imp=+m.imp||0; if(!imp||!m.fecha) return;
@@ -20997,7 +20997,7 @@ async function v26Copias(){
 // ── Descargar una copia completa (las dos partes) a tu dispositivo ──
 function v26DescargarCopia(){
   const leer=k=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } };
-  const o={app:'RentaControl · Gentaury', version:'4.35', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
+  const o={app:'RentaControl · Gentaury', version:'4.36', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
   const blob=new Blob([JSON.stringify(o)],{type:'application/json'}), a=document.createElement('a'), d=new Date();
   a.href=URL.createObjectURL(blob); a.download='rentacontrol_copia_completa_'+d.v12Dia()+'_'+v26Hhmm(d).replace(':','')+'.json'; document.body.appendChild(a); a.click();
   setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(e){} },2000);
@@ -22898,6 +22898,72 @@ function v35RoceCaja(o,P,T,sub,wn,flujoTxt,tFlujo){
   if(R&&R.sinDatos) return v17Caja('ROCE cartera','—',sub('sin datos '+(P.men?'en '+v17MesTxt(P.k,true):P.cuando),col)+prevTxt,Object.assign({title:def},st));
   if(prev) return v17Caja('ROCE cartera',o.roce.toFixed(1)+'%',sub(flujoTxt,'color:rgba(255,255,255,.8);'+wn),{bg:st.bg,lc:st.lc,vc:st.vc,title:'ROCE = flujo de caja previsto × 12 ÷ dinero propio invertido. '+tFlujo});
   return v17Caja('Flujo previsto',eur(o.ebitdaMes)+'<span class="cb-u">/mes</span>',sub('con los contratos de hoy',wn),{vc:o.ebitdaMes>=0?'var(--gn)':'var(--rd)',title:tFlujo}); }
+
+// ══════════════════════════════════════════════════════════════
+// v4.36 · Cuotas de hipoteca en Cuentas y tarjetas
+// ──────────────────────────────────────────────────────────────
+// Al registrar una cuota (Hipotecas → 🧾 Cuota) se crean dos gastos: intereses (deducibles) y capital (no deducible). Los dos
+// salen de la cuenta de cargo de la hipoteca: la cuota entera resta del saldo. Reglas, igual que el resto de movimientos:
+// · Lo anterior al saldo que pusiste (o al que fijaste con el banco) ya está dentro de ese saldo y no se vuelve a restar.
+// · El cargo de una cuota cuenta desde el principio de su día (los bancos la cargan a primera hora), no desde la hora a la
+//   que se apunta: así un saldo fijado ese día con el banco ya la incluye y no cuenta dos veces.
+// · Si el saldo que pusiste no incluía un cargo anterior, en 📋 de la cuenta → «No estaba en el saldo: contarlo».
+// · La ventana de la cuota dice antes de guardar a qué cuenta va y qué le pasa al saldo.
+// ══════════════════════════════════════════════════════════════
+function v36EsCuota(g){ return !!g&&/\[cuota:/.test(String(g.notas||'')); }
+function v36CtaHip(h){
+  if(!h) return null; if(h.ctaId&&v9Cta(h.ctaId)) return v9Cta(v9Final(h.ctaId)||h.ctaId);
+  const own=h.deudorId||h.ownerId||((D.props||[]).find(p=>p.id==h.propId)||{}).ownerId||(typeof v9TitProp==='function'?v9TitProp(h.propId,v4Hoy()):''), d=own?v9CtaDef(own):null;
+  return d?(v9Cta(v9Final(d.id)||d.id)||d):null; }
+// 1) Momento del cargo de una cuota: principio de su día
+v26Ajustar=(function(prev){ return function(out){
+  try{ const ids=new Set((D.gastos||[]).filter(g=>v36EsCuota(g)&&!g.hora).map(g=>String(g.id)));
+    if(ids.size) out.forEach(f=>{ if(f&&f.src==='gasto'&&ids.has(String(f.id))&&f.fecha) f.ts=v26Ms(f.fecha,'00:00',false); }); }catch(e){ console.warn('v36 momento',e); }
+  return prev.apply(this,arguments); }; })(v26Ajustar);
+// 2) «No estaba en el saldo: contarlo» (por cuenta; se guarda en la cuenta y se sincroniza)
+function v36Clave(f){ return String(f.src)+':'+String(f.id); }
+v9Cuenta=(function(prev){ return function(c,f){ if(prev.apply(this,arguments)) return true;
+  try{ return !!(c&&f&&Array.isArray(c.contarAntes)&&c.contarAntes.length&&c.contarAntes.includes(v36Clave(f))&&f.fecha<=v4Hoy()&&!f.ajuste); }catch(e){ return false; } }; })(v9Cuenta);
+// Las dos partes de una cuota (intereses y capital) van juntas
+function v36Hermanos(src,id){ if(src!=='gasto') return [src+':'+id]; const g=(D.gastos||[]).find(x=>String(x.id)===String(id)); const m=g&&/\[cuota:[^\]]+\]/.exec(String(g.notas||''));
+  if(!m) return [src+':'+id]; return (D.gastos||[]).filter(x=>String(x.notas||'').includes(m[0])).map(x=>'gasto:'+x.id); }
+function v36Contar(ctaId,src,id,on){ const c=v9Cta(ctaId); if(!c) return; const ks=v36Hermanos(src,id); let a=Array.isArray(c.contarAntes)?c.contarAntes.slice():[];
+  a=on?[...new Set(a.concat(ks))]:a.filter(k=>!ks.includes(k)); c.contarAntes=a; c._upd=Date.now(); saveAndSync();
+  toast(on?'Contado: ahora resta (o suma) del saldo de «'+c.nom+'»':'Quitado: vuelve a quedar dentro del saldo de partida'); try{ rCtasBanc(); }catch(e){} v9VerMovs(ctaId); }
+// 3) En 📋 de la cuenta: lo de antes del saldo de partida (último mes y medio), con la opción de contarlo
+v9VerMovs=(function(prev){ return function(ctaId){ const r=prev.apply(this,arguments);
+  try{ const c=v9Cta(ctaId), box=$i('drw-c'); if(!c||!box||!v9ConSaldo(c)) return r; const fl=v9Flujos(), a0=v26AnclaIni(c), hoy=v4Hoy(), desde=fxAdd(c.saldoFecha,-45);
+    const mios=fl.filter(f=>(f.cta===c.id||f.orig===c.id)&&!f.ajuste&&f.fecha<=hoy&&f.fecha>=desde&&f.src!=='mov');
+    const antes=mios.filter(f=>!v9Cuenta(c,f)), forz=mios.filter(f=>Array.isArray(c.contarAntes)&&c.contarAntes.includes(v36Clave(f)));
+    if(!antes.length&&!forz.length) return r;
+    const hi=v26HoraIni(c), fila=(f,on)=>'<div class="v36-fila" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 0;border-top:1px solid var(--line);"><div style="flex:1 1 180px;min-width:0;font-size:12.5px;line-height:1.4;"><span style="color:var(--ink3);white-space:nowrap;">'+v4F2(f.fecha)+'</span> · '+v4Esc(f.txt)+(f.src==='gasto'&&v36EsCuota((D.gastos||[]).find(g=>String(g.id)===String(f.id)))&&!/hipoteca/i.test(f.txt||'')?' (cuota de hipoteca)':'')+'</div><div class="mono" style="white-space:nowrap;font-size:13px;font-weight:600;color:'+(f.imp<0?'var(--rd)':'var(--gn)')+';">'+(f.imp>0?'+':'')+v4E2(f.imp)+' €</div><button class="btn btn-'+(on?'ghost':'secondary')+' btn-xs" style="margin-left:auto;" onclick="v36Contar(\''+c.id+'\',\''+f.src+'\',\''+String(f.id).replace(/'/g,'')+'\','+(on?'false':'true')+')">'+(on?'Quitar':'No estaba en el saldo: contarlo')+'</button></div>';
+    box.insertAdjacentHTML('beforeend','<div class="card" id="v36-antes" style="margin-top:14px;"><div class="card-title">🕘 Antes del saldo de partida</div><div style="font-size:12px;color:var(--ink2);line-height:1.55;margin-bottom:8px;">El '+v4F2(c.saldoFecha)+(hi?' a las '+hi:'')+' pusiste el saldo de «'+v4Esc(c.nom)+'» (<strong>'+v4E2(c.saldoIni)+' €</strong>). Lo de antes ya estaba dentro de ese saldo y no se vuelve a restar ni sumar. <strong>Si algo de esta lista no estaba en ese saldo</strong> (por ejemplo, una cuota que el banco cargó después de que miraras el saldo), pulsa «No estaba en el saldo: contarlo».</div>'
+      +(antes.length?'<div>'+antes.sort((x,y)=>y.fecha.localeCompare(x.fecha)).map(f=>fila(f,false)).join('')+'</div>':'')
+      +(forz.length?'<div style="font-size:12px;font-weight:600;margin:10px 0 4px;">Contados a mano (no estaban en el saldo de partida)</div><div>'+forz.map(f=>fila(f,true)).join('')+'</div>':'')+'</div>'); }catch(e){ console.warn('v36 antes',e); }
+  return r; }; })(v9VerMovs);
+// 4) En la ventana de la cuota: a qué cuenta va y qué pasa con su saldo
+function v36Efecto(h,fecha,imp,editando){
+  const c=v36CtaHip(h); if(!c) return {txt:'⚠️ Esta hipoteca no tiene cuenta de cargo ni hay una cuenta principal de su titular: elígela en la hipoteca (✏️) para que la cuota se reste.',mal:true};
+  const nom='«'+v4Esc(c.nom)+'»';
+  if(!v9ConSaldo(c)) return {c, txt:'🏦 Se carga en '+nom+', que aún no tiene saldo: pon su saldo en Cuentas y tarjetas para que las cuotas se resten.',mal:true};
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha||'')) return {c, txt:'🏦 Se carga en '+nom+'. Pon la fecha de cobro para saber si resta del saldo.'};
+  const hoy=v4Hoy(); if(fecha>hoy) return {c, fut:true, txt:'🏦 Se restará de '+nom+' el '+v4F2(fecha)+' (día del cargo).'};
+  const mom=v26Ms(fecha,'00:00',false), fl=v9Flujos(), an=v26Anclas(c,fl).filter(a=>a.ms<=Date.now()), ult=an.length?an[an.length-1]:null;
+  if(ult&&mom<=ult.ms) return {c, dentro:true, ult, txt:'🏦 Se carga en '+nom+', pero <strong>no cambia su saldo</strong>: el '+v4F2(ult.fecha)+(ult.hora?' a las '+ult.hora:'')+' '+(ult.tipo==='ini'?'pusiste su saldo':'fijaste su saldo con el banco')+' y esta cuota ('+v4F2(fecha)+') ya estaba dentro. Si no lo estaba, en Cuentas y tarjetas → 📋 '+v4Esc(c.nom)+' → «No estaba en el saldo: contarlo».'};
+  const s=v9SaldoCta(c,null,fl); if(editando) return {c, resta:true, txt:'🏦 Restada de '+nom+' (saldo hoy: '+v4E2(s)+' €).'};
+  return {c, resta:true, txt:'🏦 Se resta de '+nom+': el saldo pasa de <strong>'+v4E2(s)+' €</strong> a <strong>'+v4E2(v9R2(s-(+imp||0)))+' €</strong>.'}; }
+function v36InfoCuota(){ try{ const f=$i('cu-fecha'); if(!f) return; let b=$i('v36-cu-info');
+    if(!b){ const g=f.closest('.fgrp'); b=document.createElement('div'); b.id='v36-cu-info'; b.className='fgrp fgf'; b.style.cssText='font-size:12px;line-height:1.5;padding:8px 10px;border-radius:var(--r2);background:var(--bg);'; g.parentNode.insertBefore(b,g.nextSibling); }
+    const h=(D.hipotecas||[]).find(x=>String(x.id)===String(gi('cu-hip-id'))); if(!h){ b.innerHTML=''; return; }
+    const e=v36Efecto(h,gi('cu-fecha'),gn('cu-imp')||((+gn('cu-int')||0)+(+gn('cu-cap')||0)),!!gi('cu-edit-id')); b.innerHTML='<div>'+e.txt+'</div>'; b.style.color=e.mal?'var(--ye)':'var(--ink2)'; }catch(x){ console.warn('v36 info',x); } }
+cuCalc=(function(prev){ return function(){ const r=prev.apply(this,arguments); v36InfoCuota(); return r; }; })(cuCalc);
+saveCuota=(function(prev){ return function(){
+  const h=(D.hipotecas||[]).find(x=>String(x.id)===String(gi('cu-hip-id'))), fecha=gi('cu-fecha'), imp=gn('cu-imp')||((+gn('cu-int')||0)+(+gn('cu-cap')||0)), ed=!!gi('cu-edit-id');
+  const r=prev.apply(this,arguments);
+  try{ const m=$i('m-cuota'); if(h&&m&&!m.classList.contains('open')&&!ed){ const e=v36Efecto(h,fecha,0,true);
+      if(e.dentro) setTimeout(()=>toast('La cuota del '+v4F2(fecha)+' no cambia el saldo de «'+e.c.nom+'»: ya estaba dentro del saldo del '+v4F2(e.ult.fecha)+'. Si no lo estaba: Cuentas → 📋 → «No estaba en el saldo: contarlo».'),1900);
+      else if(e.resta) setTimeout(()=>toast('−'+v4E2(imp)+' € en «'+e.c.nom+'» · saldo hoy '+v4E2(v9SaldoCta(e.c))+' €'),1900); } }catch(x){}
+  return r; }; })(saveCuota);
 
 </script>
 </body>
