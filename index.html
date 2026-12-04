@@ -20997,7 +20997,7 @@ async function v26Copias(){
 // ── Descargar una copia completa (las dos partes) a tu dispositivo ──
 function v26DescargarCopia(){
   const leer=k=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } };
-  const o={app:'RentaControl · Gentaury', version:'4.36', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
+  const o={app:'RentaControl · Gentaury', version:'4.37', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
   const blob=new Blob([JSON.stringify(o)],{type:'application/json'}), a=document.createElement('a'), d=new Date();
   a.href=URL.createObjectURL(blob); a.download='rentacontrol_copia_completa_'+d.v12Dia()+'_'+v26Hhmm(d).replace(':','')+'.json'; document.body.appendChild(a); a.click();
   setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(e){} },2000);
@@ -21865,13 +21865,14 @@ function v30Units(k,cache){
 }
 function v30Lineas(x,k,conDep,usados){
   let ls=[]; try{ ls=x.u.co?v12PendCobroCo(x.u.co,k):v12PendCobroInq(x.u,k); }catch(e){}
-  ls=ls.map(l=>({key:l.rec?'r:'+l.rec.id:x.key+'|'+k+'|'+l.key, rec:l.rec||null, virtual:l.virtual||null, con:l.con, mes:(l.mes||k).slice(0,7), imp:v30R(l.imp), x}));
+  // v4.37: la fianza y la garantía (también las previstas del mes de la firma) solo cuando se buscan depósitos
+  ls=ls.filter(l=>conDep||!(l.dep||v12EsDep(l))).map(l=>({key:l.rec?'r:'+l.rec.id:x.key+'|'+k+'|'+l.key, rec:l.rec||null, virtual:l.virtual||null, con:l.con, mes:(l.mes||k).slice(0,7), imp:v30R(l.imp), x, dep:!!(l.dep||v12EsDep(l))}));
   if(conDep) (D.pagos||[]).forEach(p=>{ if(!v12EsDep(p)||v12Pag(p)||(p.mes||'').slice(0,7)!==k) return; if(!(x.ids.includes(String(p.inqId))||(x.u.co&&p.coId===x.u.co.id))) return; ls.push({key:'r:'+p.id, rec:p, con:p.con, mes:k, imp:v30R(p.imp), x, dep:true}); });
   return ls.filter(l=>!usados.has(l.key)&&Math.abs(l.imp)>0.004);
 }
 function v30Destino(p,x){ if(p.ctaId==='__no') return '__no'; let c=p.ctaId||''; if(!c){ const co=x.u.co||x.u.entero; if(co&&co.ctaId) c=co.ctaId; else { const d=v9CtaDef(x.own); c=d?d.id:''; } } return String(v9Final(c)||c); }
-function v30Pagadas(x,k,usados){
-  return (D.pagos||[]).filter(p=>v12Pag(p)&&!p.movId&&(p.mes||'').slice(0,7)===k&&!v12EsDep(p)&&(x.ids.includes(String(p.inqId))||(x.u.co&&p.coId===x.u.co.id)))
+function v30Pagadas(x,k,usados,conDep){
+  return (D.pagos||[]).filter(p=>v12Pag(p)&&!p.movId&&(p.mes||'').slice(0,7)===k&&(conDep||!v12EsDep(p))&&(x.ids.includes(String(p.inqId))||(x.u.co&&p.coId===x.u.co.id)))
     .map(p=>({key:'r:'+p.id, rec:p, imp:v30R(p.imp), mes:k, x, dest:v30Destino(p,x), fecha:p.fecha||''})).filter(l=>!usados.has(l.key));
 }
 function v30Uniq(ls){ const s=new Set(); return ls.filter(l=>{ if(s.has(l.key)) return false; s.add(l.key); return true; }); }
@@ -21902,11 +21903,13 @@ function v30Resolver(e,uc,usados,noAuto){
       const X=ms.flatMap(k=>xs(k).filter(x=>g.includes(x.key)).map(x=>({x,k}))); if(!X.length) return;
       const pend=v30Uniq(X.flatMap(({x,k})=>v30Lineas(x,k,false,usados))), conD=v30Uniq(X.flatMap(({x,k})=>v30Lineas(x,k,true,usados)));
       // Con «fianza» en el concepto, primero lo que es depósito (solo la fianza, o fianza y rentas); si no, primero las rentas
-      const soloD=conD.filter(l=>l.dep), opciones=hayDep?[soloD,conD]:[pend,conD];
+      const soloD=conD.filter(l=>l.dep), opciones=hayDep?[soloD,conD]:[pend,conD,soloD];
       for(const ls of opciones){ if(ls.length&&(!hayDep||ls.some(l=>l.dep))&&v30Eq(v30Sum(ls),e.imp)){ add('pend',ls,ms); break; } }
-      const pag=v30Uniq(X.flatMap(({x,k})=>v30Pagadas(x,k,usados)));
-      const cash=pag.filter(l=>l.dest==='__no'||((v9Cta(l.dest)||{}).tipo==='efectivo')), dup=pag.filter(l=>l.dest===e.ctaId&&(!l.fecha||v30Dias(l.fecha,e.fecha)<=20));
-      if(v30Eq(v30Sum(cash),e.imp)) add('cash',cash,ms); if(v30Eq(v30Sum(dup),e.imp)) add('dup',dup,ms);
+      // Lo ya cobrado: sin depósitos, con ellos (el primer pago con la fianza) o solo los depósitos (v4.37)
+      const pagN=v30Uniq(X.flatMap(({x,k})=>v30Pagadas(x,k,usados,false))), pagD=v30Uniq(X.flatMap(({x,k})=>v30Pagadas(x,k,usados,true))), pagS=pagD.filter(l=>l.rec&&v12EsDep(l.rec));
+      [pagN,pagD,pagS].forEach(pag=>{ if(!pag.length) return;
+        const cash=pag.filter(l=>l.dest==='__no'||((v9Cta(l.dest)||{}).tipo==='efectivo')), dup=pag.filter(l=>l.dest===e.ctaId&&(!l.fecha||v30Dias(l.fecha,e.fecha)<=20));
+        if(cash.length&&v30Eq(v30Sum(cash),e.imp)) add('cash',cash,ms); if(dup.length&&v30Eq(v30Sum(dup),e.imp)) add('dup',dup,ms); });
     });
   });
   const P_=sols.filter(s=>s.tipo==='pend'), C_=sols.filter(s=>s.tipo==='cash'), U_=sols.filter(s=>s.tipo==='dup');
@@ -22141,7 +22144,7 @@ function v30ManSel(){ const M=_v30Man; if(!M) return []; const key=gi('v30m-u'),
   const X=ms.flatMap(k=>v30Units(k,new Map()).filter(x=>x.key===key).map(x=>({x,k})));
   const pend=v30Uniq(X.flatMap(({x,k})=>v30Lineas(x,k,dep,new Set())));
   // También lo ya cobrado de ese inquilino en esos meses (en efectivo o en Pagos) que no está unido a otra entrada: este ingreso puede ser ese dinero
-  const pag=v30Uniq(X.flatMap(({x,k})=>v30Pagadas(x,k,new Set()))).map(l=>Object.assign({},l,{con:(l.rec&&l.rec.con)||'Cobro', pag:true, ef:l.dest==='__no'||((v9Cta(l.dest)||{}).tipo==='efectivo')}));
+  const pag=v30Uniq(X.flatMap(({x,k})=>v30Pagadas(x,k,new Set(),dep))).map(l=>Object.assign({},l,{con:(l.rec&&l.rec.con)||'Cobro', pag:true, ef:l.dest==='__no'||((v9Cta(l.dest)||{}).tipo==='efectivo')}));
   return v30Uniq([...pend,...pag]); }
 function v30ManLineas(){ const M=_v30Man, b=$i('v30m-ls'); if(!M||!b) return; const ls=v30ManSel(); M.ls=ls;
   if(!ls.length){ b.innerHTML='<div style="color:var(--ink2);font-size:12px;line-height:1.5;">No hay cobros de ese inquilino en esos meses (ni pendientes ni ya cobrados). Marca otros meses u otro inquilino; si no es un cobro del alquiler, usa «No es alquiler» en la lista.</div><div id="v30m-sum"></div>'; v30ManSuma(); return; }
@@ -22964,6 +22967,207 @@ saveCuota=(function(prev){ return function(){
       if(e.dentro) setTimeout(()=>toast('La cuota del '+v4F2(fecha)+' no cambia el saldo de «'+e.c.nom+'»: ya estaba dentro del saldo del '+v4F2(e.ult.fecha)+'. Si no lo estaba: Cuentas → 📋 → «No estaba en el saldo: contarlo».'),1900);
       else if(e.resta) setTimeout(()=>toast('−'+v4E2(imp)+' € en «'+e.c.nom+'» · saldo hoy '+v4E2(v9SaldoCta(e.c))+' €'),1900); } }catch(x){}
   return r; }; })(saveCuota);
+
+// ══ v4.37 · La fianza y la garantía van con el primer pago y entran en la cuenta ══
+// · Mes de la firma: en Pagos y en «Registrar cobro» salen la fianza y la garantía adicional (menos la señal de la reserva, que ya
+//   se cobró y se descuenta de ellas: cláusula 8). Se cobran con el primer pago, con la MISMA forma de pago, la misma cuenta y la
+//   misma fecha. Son depósitos: entran en la cuenta, pero nunca cuentan como ingreso (se devuelven al terminar el contrato).
+// · Si el primer pago ya está registrado sin la fianza: «🔒 Añadir la fianza» la apunta igual que ese primer pago (fecha, forma de
+//   pago, cuenta y, si estaba conciliado con una entrada del banco que la incluye, unida a esa entrada para que cuente una vez).
+// · Liquidez neta: de un contrato firmado DESPUÉS del saldo de su cuenta (o del último fijado con el banco) se resta como dinero de
+//   inquilinos lo que se ha registrado (más la señal); de uno firmado antes, como hasta ahora, la fianza y la garantía enteras, que
+//   ya estaban dentro de ese saldo. Así saldo y dinero de inquilinos siempre van a la par.
+// · Conciliación: una entrada del banco con renta + fianza + garantía (con o sin la palabra «fianza») cuadra con el primer pago
+//   entero; y si el primer pago ya se apuntó, se reconoce como el mismo dinero (no se suma dos veces ni cuenta como ingreso).
+const V37_CON={fianza:'Fianza', garantia:'Garantía adicional'};
+function v37Tipo(p){ const c=String((p&&p.con)||''); return /garant/i.test(c)?'garantia':/fianza/i.test(c)?'fianza':''; }
+function v37FirmaMes(co){ const F=co&&v4F(co); return F?F.slice(0,7):''; }
+// Fianzas y garantías apuntadas en Pagos para este contrato
+function v37Recs(co){
+  const ids=[co.inqId,co.inqId2].filter(Boolean).map(String);
+  return (D.pagos||[]).filter(p=>p&&v12EsDep(p)&&(p.coId===co.id||(p.dep37&&p.dep37.coId===co.id)||(!p.coId&&!(p.dep37&&p.dep37.coId)&&ids.includes(String(p.inqId))&&v12RecDeCo(p,co,p.mes||v37FirmaMes(co)))));
+}
+// Señal de la reserva de la que viene el contrato: se descuenta de la fianza y la garantía (primero de la fianza)
+function v37Res(co){ const r=co.resId?v4Res(co.resId):(D.reservas||[]).find(x=>x&&x.coId===co.id); return r&&!r.datosSuprimidos&&(+r.senal||0)>0?r:null; }
+function v37Partes(co){
+  const f=v12R2(parseFloat(co.f)||0), g=v12R2(parseFloat(co.g)||0), r=v37Res(co), sen=r?v12R2(+r.senal||0):0, ap=v12R2(Math.min(sen,f+g)), sf=v12R2(Math.min(ap,f)), sg=v12R2(ap-sf);
+  return {f, g, tot:v12R2(f+g), r, sen, ap, sf, sg, fNet:v12R2(f-sf), gNet:v12R2(g-sg)};
+}
+// Flujos y saldos fijados (se calculan una vez por cambio de datos: se consultan para cada tarjeta)
+let _v37C={k:'', v:null};
+function v37Cache(){
+  let k=''; try{ k=v4Hoy()+'|'+v30Huella()+'|'+v9Ctas().map(c=>c.id+':'+(c.saldoFecha||'')+':'+(c.saldoHora||'')+':'+(c.saldoTs||'')+':'+(c.saldoIni===undefined?'':c.saldoIni)+':'+((c.movs||[]).length)+':'+(c._upd||'')).join(','); }catch(e){ k=String(Date.now()); }
+  if(_v37C.v&&_v37C.k===k) return _v37C.v;
+  if(_v37Ocup) return {fl:[], sig:new Map(), tmp:true};
+  // Sin la clasificación de la conciliación (que a su vez pregunta por estas líneas): los flujos y los saldos fijados no dependen de ella
+  let fl=[]; const o=_v30Ocup; _v37Ocup=true; try{ _v30Ocup=true; fl=v9Flujos(); } finally{ _v30Ocup=o; _v37Ocup=false; }
+  const v={fl, sig:new Map()}; _v37C={k, v}; return v;
+}
+let _v37Ocup=false;
+function v37Reset(){ _v37C={k:'', v:null}; }
+// ¿El dinero de la firma llega a su cuenta después del saldo que se puso (o se fijó con el banco)? Entonces la fianza solo está en el
+// saldo si se apunta. Si llegó antes, ya estaba dentro de ese saldo (como hasta ahora).
+function v37Sigue(co){
+  const F=co&&v4F(co); if(!F) return false; const C=v37Cache(); if(C.sig.has(co.id)) return C.sig.get(co.id);
+  let res=false;
+  try{ const M=F.slice(0,7), p=v4PagoAlquiler(co,M); let id='', fl=null;
+    if(p&&v12Pag(p)){ fl=C.fl.find(f=>f.src==='pago'&&String(f.id)===String(p.id))||null;
+      // unido a una entrada del banco: el dinero es esa entrada
+      if(!fl&&p.movId) fl=C.fl.find(f=>(f.src==='mov'||f.src==='personal')&&String(f.id)===String(p.movId))||null;
+      id=fl?String(fl.cta||''):String(p.ctaId||''); }
+    if(!id){ try{ id=String(v21CtaCobro({co, propId:co.propId},(p&&p.medio)||'transferencia')||''); }catch(e){} }
+    if(id&&id!=='__no'){ const c=v9Cta(v9Final(id)||id); if(c&&v9ConSaldo(c)){ const a=v26Ultima(c,C.fl), mom=fl?(fl.mom!==undefined?fl.mom:v26Mom(fl)):v26Ms(F,'12:00',false); res=!!a&&mom>a.ms; } } }
+  catch(e){ console.warn('v37Sigue',e); }
+  C.sig.set(co.id,res); return res;
+}
+function v37Entrada(id){ try{ return v30Entradas().find(e=>String(e.id)===String(id))||null; }catch(e){ return null; } }
+// Líneas previstas de fianza y garantía del mes de la firma (las que aún no están apuntadas)
+function v37Lineas(co,M){
+  const F=co&&v4F(co); if(!F||F.slice(0,7)!==M||!v12CoGest(co)) return [];
+  const P=v37Partes(co); if(!(P.tot>0)) return [];
+  const pA=v4PagoAlquiler(co,M), rPag=!!(pA&&v12Pag(pA)), sig=v37Sigue(co);
+  if(!sig&&(rPag||v4EsLegado(co))) return [];   // firmado antes del saldo de su cuenta y ya cobrado (o contrato antiguo): ya estaba dentro
+  const recs=v37Recs(co), out=[];
+  [['fianza',P.fNet,P.sf,P.f],['garantia',P.gNet,P.sg,P.g]].forEach(([t,imp,sen,bruto])=>{ if(!(imp>0.004)||recs.some(p=>v37Tipo(p)===t)) return;
+    const d={coId:co.id, tipo:t, bruto, senal:sen};
+    out.push({key:'v:'+V37_CON[t], virtual:{inqId:v4PagadorInq(co), coId:co.id, con:V37_CON[t], mes:M, imp, estado:'pendiente', fecha:'', notas:'Depósito entregado con el primer pago (firma del '+v4F2(F)+')'+(sen>0?' · descontada la señal de la reserva: '+v4E2(sen)+' €':''), dep37:d},
+      con:V37_CON[t], mes:M, imp, pag:false, dep:true, dep37:d}); });
+  return out;
+}
+// Lo que falta de fianza y garantía de un contrato (previsto + apuntado sin cobrar)
+function v37Falta(co){ const M=v37FirmaMes(co); if(!M) return 0; return v12R2(v37Lineas(co,M).reduce((s,l)=>s+l.imp,0)+v37Recs(co).filter(p=>!v12Pag(p)).reduce((s,p)=>s+(+p.imp||0),0)); }
+// Dinero de inquilinos de un contrato en una fecha
+function v37Dep(co,t){
+  const P=v37Partes(co); if(!(P.tot>0)) return {imp:0, falta:0, sigue:false};
+  if(co.pisoEntero||!v12CoGest(co)||!v37Sigue(co)) return {imp:P.tot, falta:0, sigue:false};   // piso entero y contratos fuera de Pagos: como hasta ahora
+  const reg=v12R2(v37Recs(co).filter(p=>v12Pag(p)&&(p.fecha||'')<=t&&(p.ctaId!=='__no'||p.movId)).reduce((s,p)=>s+(+p.imp||0),0));
+  const fr=P.r?(P.r.fechaPago||P.r.O||''):'', sen=P.ap>0&&fr&&fr<=t?P.ap:0, imp=v12R2(reg+sen);
+  return {imp, falta:v12R2(Math.max(0,P.tot-imp)), sigue:true};
+}
+
+// ── Pagos: líneas del mes, estado de la tarjeta y lo que se cobra ──
+v12Lineas=(function(prev){ return function(u,M){ const L=prev.apply(this,arguments);
+  try{ if(u&&u.co){ const add=v37Lineas(u.co,M); if(add.length){ add.forEach(l=>L.push(l));
+    const ord=l=>l.con==='Alquiler'?0:l.con==='Alquiler'+V12_RESTO?1:/bonific/i.test(l.con)?9:/penaliz/i.test(l.con)?8:v12EsDep(l)?7:5;
+    L.sort((a,b)=>ord(a)-ord(b)||String(a.con).localeCompare(String(b.con))); } } }catch(e){ console.warn('v37 líneas',e); }
+  return L; }; })(v12Lineas);
+v12Estado=(function(prev){ return function(u,M,hoy){ const r=prev.apply(this,arguments);
+  try{ const d=r.L.filter(l=>v12EsDep(l)&&l.imp>0); r.depTot=v12R2(d.reduce((s,l)=>s+l.imp,0)); r.depCob=v12R2(d.filter(l=>l.pag).reduce((s,l)=>s+l.imp,0)); r.depPend=v12R2(r.depTot-r.depCob);
+    if(r.depPend>0.004&&r.estado==='cobrado') r.estado='parcial'; }catch(e){ console.warn('v37 estado',e); }
+  return r; }; })(v12Estado);
+v12PendCobroCo=(function(prev){ return function(co,M){ const out=prev.apply(this,arguments);
+  try{ const firma=v37FirmaMes(co)===M, ya=new Set(out.map(l=>l.rec&&l.rec.id).filter(Boolean));
+    v37Recs(co).forEach(p=>{ if(v12Pag(p)||ya.has(p.id)) return; if(!(p.mes===M||(!p.mes&&firma)||(p.dep37&&p.mes&&p.mes<M))) return; out.push({key:p.id, rec:p, con:p.con, mes:p.mes||M, imp:v12R2(p.imp), dep:true}); });
+    if(firma) v37Lineas(co,M).forEach(l=>out.push({key:l.key, virtual:Object.assign({},l.virtual), con:l.con, mes:M, imp:l.imp, dep:true, dep37:l.dep37})); }
+  catch(e){ console.warn('v37 pendiente',e); }
+  return out; }; })(v12PendCobroCo);
+v12TxtLinea=(function(prev){ return function(u,l,M){ let t=prev.apply(this,arguments);
+  try{ if(l&&v12EsDep(l)){ const d=l.dep37||(l.rec&&l.rec.dep37)||(l.virtual&&l.virtual.dep37); t=String(l.con||'')+(l.mes&&l.mes!==M?' · '+v4MesNom(l.mes):'')+' (depósito, no es ingreso)'+(d&&d.senal>0?' · menos la señal de la reserva ('+v4E2(d.senal)+' €)':''); } }catch(e){}
+  return t; }; })(v12TxtLinea);
+
+// Deshacer el cobro del mes también deshace la fianza y la garantía cobradas en él
+v12Deshacer=(function(prev){ return function(key,M,sinConfirmar){
+  let deps=[]; try{ const u=v12UnidadMes(key,M); if(u&&u.co) deps=v37Recs(u.co).filter(p=>v12Pag(p)&&(p.cicloMes===M||(p.mes===M&&!p.cicloMes))); }catch(e){}
+  if(!deps.length) return prev.apply(this,arguments);
+  const u=v12UnidadMes(key,M); if(!sinConfirmar&&typeof confirm==='function'&&!confirm('¿Deshacer el cobro de '+v12MesTxt(M)+' de '+(u?u.nom:'')+'? Las líneas cobradas (también la fianza y la garantía) vuelven a quedar pendientes.')) return;
+  deps.forEach(p=>{ p.estado='pendiente'; p.fecha=''; delete p.fechaOrden; delete p.cobTs; if(p.v12Cta){ delete p.ctaId; delete p.v12Cta; } if(p.v12Ciclo){ delete p.cicloMes; delete p.v12Ciclo; } v21DesmarcarCobro(p); p._upd=Date.now(); });
+  v37Reset(); return prev.call(this,key,M,true); }; })(v12Deshacer);
+
+// «Registrar cobro» del mes de la firma con el primer pago ya cobrado: misma forma de pago, cuenta y fecha que ese primer pago
+v12Cobro=(function(prev){ return function(key,M,soloIds){ const r=prev.apply(this,arguments);
+  try{ const x=_v12Cobro; if(!x||x.key!==key||x.M!==M) return r;
+    // en móvil, que el «€» no se quede solo en otra línea
+    document.querySelectorAll('#m-v4-c label span.mono').forEach(e=>{ if(/ €$/.test(e.textContent)) e.textContent=e.textContent.replace(/ €$/,'\u00a0€'); });
+    const u=v12UnidadMes(key,M), co=u&&u.co; if(!co) return r;
+    const hayDep=x.lineas.some(l=>v12EsDep(l)); if(!hayDep) return r;
+    const pA=v4PagoAlquiler(co,M), b=$i('v12c-res');
+    if(x.firma&&pA&&v12Pag(pA)){ const md=$i('v12c-medio'), ct=$i('v12c-cta'), od=$i('v12c-orden');
+      if(md&&pA.medio){ md.value=pA.medio; } if(ct&&pA.ctaId){ ct.value=String(pA.ctaId); ct.dataset.manual='1'; } if(od){ od.value=pA.fechaOrden||((pA.fecha||v4F(co))+'T12:00'); }
+      v21MedioCobro(); v12CobroCalc(); }
+    const info=$i('v12c-medio-info'); if(info&&!$i('v37-c-info')) info.insertAdjacentHTML('afterend','<div id="v37-c-info" style="font-size:11px;color:var(--ink2);line-height:1.5;margin-top:6px;background:var(--bg);border-radius:8px;padding:6px 9px;">🔒 La fianza y la garantía son depósitos: entran en la cuenta con el pago, pero no son ingresos (no tributan) y se devuelven al terminar el contrato (art. 36 LAU).'+(x.firma&&pA&&v12Pag(pA)?' Se proponen la misma forma de pago, cuenta y fecha que el primer pago ('+v4F2(pA.fecha||'')+v4Esc(v21TxtCobro(pA))+').':'')+'</div>');
+  }catch(e){ console.warn('v37 cobro',e); }
+  return r; }; })(v12Cobro);
+
+// Tarjeta: «falta la fianza» y el botón para añadirla
+v12HtmlUnidad=(function(prev){ return function(u,M,hoy){ let h=prev.apply(this,arguments);
+  try{ if(!(u&&u.depPend>0.004)) return h;
+    const ts=new Set(u.L.filter(l=>v12EsDep(l)&&!l.pag&&l.imp>0).map(l=>v37Tipo(l))), qu=ts.has('fianza')&&ts.has('garantia')?'fianza y garantía':ts.has('garantia')?'garantía':'fianza';
+    const viejo=u.estado==='parcial'?' · faltan '+v4E2(u.pend)+' €':u.estado==='cobrado'?' · '+v4E2(u.cobrado)+' €':' · '+v4E2(u.pend)+' €';
+    const nuevo=u.pend>0.004?' · '+(u.estado==='parcial'?'faltan ':'')+v4E2(u.pend)+' € + '+qu+' '+v4E2(u.depPend)+' €':' · falta la '+qu+': '+v4E2(u.depPend)+' €';
+    const i=h.lastIndexOf(viejo+'</span>'); if(i>=0) h=h.slice(0,i)+nuevo+h.slice(i+viejo.length);
+    if(!(u.pend>0.004)&&u.co){ const pA=v4PagoAlquiler(u.co,M), conPrimer=v37FirmaMes(u.co)===M&&pA&&v12Pag(pA);
+      const btn=conPrimer?'<button class="btn btn-success btn-xs" title="La '+qu+' se pagó con el primer pago: se apunta igual (fecha, forma de pago y cuenta)" onclick="v37Anadir(\''+u.key+'\',\''+M+'\')">🔒 Añadir la '+qu+'</button>'
+        :'<button class="btn btn-success btn-xs" onclick="v12Cobro(\''+u.key+'\',\''+M+'\')">💶 Registrar cobro</button>';
+      h=h.replace(/<\/span><\/div><\/div>$/,btn+'</span></div></div>'); }
+  }catch(e){ console.warn('v37 tarjeta',e); }
+  return h; }; })(v12HtmlUnidad);
+
+// «🔒 Añadir la fianza»: ¿se pagó con el primer pago?
+function v37Anadir(key,M){
+  const u=v12UnidadMes(key,M), co=u&&u.co; if(!co){ toast('No encuentro ese contrato',false); return; }
+  const pA=v4PagoAlquiler(co,M); if(!(pA&&v12Pag(pA))){ v12Cobro(key,M); return; }
+  const ls=v12PendCobroCo(co,M).filter(l=>v12EsDep(l)); if(!ls.length){ toast('La fianza y la garantía ya están apuntadas',false); return; }
+  const tot=v12R2(ls.reduce((s,l)=>s+l.imp,0)), e=pA.movId?v37Entrada(pA.movId):null, P=v37Partes(co);
+  const html='<div style="font-size:12px;color:var(--ink3);margin-bottom:8px;">'+v4Esc(u.nom)+' · Hab. '+v4Esc(u.hab||'?')+' · '+v4Esc(((D.props||[]).find(p=>p.id==u.propId)||{}).nom||'')+'</div>'
+   +'<div style="font-size:12.5px;line-height:1.6;">Falta apuntar:'+ls.map(l=>'<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 8px;border-radius:7px;background:var(--bg);margin-top:4px;"><span>'+v4Esc(v12TxtLinea(u,l,M))+'</span><span class="mono" style="white-space:nowrap;">'+v4E2(l.imp)+'&nbsp;€</span></div>').join('')
+   +(P.ap>0?'<div style="font-size:11px;color:var(--ink3);margin-top:4px;">Fianza '+v4E2(P.f)+' € + garantía '+v4E2(P.g)+' € − señal de la reserva '+v4E2(P.ap)+' € (cláusula 8).</div>':'')
+   +'<div style="margin-top:10px;">El primer pago (renta de '+v4Esc(v4MesNom(M))+', '+v4E2(pA.imp)+' €) se cobró el <strong>'+v4F2(pA.fecha||'')+'</strong>'+v4Esc(v21TxtCobro(pA))+'.</div>'
+   +'<div style="margin-top:6px;">Si la '+(ls.length>1?'fianza y la garantía se pagaron':v4Esc(String(ls[0].con).toLowerCase())+' se pagó')+' con ese primer pago, se apunta'+(ls.length>1?'n':'')+' igual: misma fecha, forma de pago y cuenta'+(e?(' y unida a la entrada del banco del '+v4F2(e.fecha)+' ('+v4E2(e.imp)+' €)'):'')+'. Si se pagó aparte, usa «Registrar cobro».</div></div>'
+   +'<div id="v37-a-res"></div>';
+  v4Modal('🔒 Fianza y garantía de '+v4Esc(v4Nombres(co)),html,'<button class="btn btn-secondary" onclick="closeM(\'m-v4\');v12Cobro(\''+key+'\',\''+M+'\')">Se pagó aparte</button><button class="btn btn-primary" onclick="v37AnadirOk(\''+key+'\',\''+M+'\')">✅ Con el primer pago ·&nbsp;'+v4E2(tot)+'&nbsp;€</button>');
+  const ft=document.querySelector('#m-v4 .modal-footer'); if(ft){ ft.style.flexWrap='wrap'; ft.style.rowGap='8px'; }
+}
+function v37AnadirOk(key,M){
+  const u=v12UnidadMes(key,M), co=u&&u.co; if(!co) return; const pA=v4PagoAlquiler(co,M); if(!(pA&&v12Pag(pA))) return;
+  const ls=v12PendCobroCo(co,M).filter(l=>v12EsDep(l)); if(!ls.length){ closeM('m-v4'); return; }
+  const recs=ls.map(l=>{ if(l.rec) return l.rec; const p=Object.assign({id:uid()},l.virtual); D.pagos.push(p); return p; }), tot=v12R2(recs.reduce((s,p)=>s+(+p.imp||0),0));
+  // Si el primer pago está unido a una entrada del banco que también trae la fianza, se une a la misma entrada (cuenta una sola vez)
+  let e=null; if(pA.movId){ try{ const C=v30Clasificar(), r=C.res.get(String(pA.movId)); if(r&&r.st==='ok'&&r.resto>=tot-0.011) e=r.e; }catch(x){} }
+  recs.forEach(p=>{ p.estado='pagado'; p.fecha=pA.fecha||v4F(co); p.cobTs=pA.cobTs||Date.now(); if(pA.fechaOrden) p.fechaOrden=pA.fechaOrden;
+    if(pA.ctaId){ p.ctaId=pA.ctaId; p.v12Cta=true; } if(pA.medio){ p.medio=pA.medio; p.v12Med=true; } if(!p.cicloMes){ p.cicloMes=M; p.v12Ciclo=true; }
+    if(pA.pdfData&&/^drive:/.test(String(pA.pdfData))&&!p.pdfData){ p.pdfData=pA.pdfData; p.pdfName=pA.pdfName||'justificante'; p.v12Just=true; }
+    if(e){ p.movId=e.id; p.movSrc=e.src; } p._upd=Date.now(); });
+  v37Reset(); try{ v4Guardar(co); }catch(x){ saveAndSync(); } closeM('m-v4'); v12RefrescarPagos(); try{ v4RefrescarAvisos(); }catch(x){}
+  toast('🔒 Apuntada con el primer pago · '+v4E2(tot)+' €'+(e?' · unida a la entrada del banco':'')+v15SufijoCuenta('pago',recs.map(p=>p.id)));
+}
+
+// Resumen del mes: fianzas y garantías (no son ingresos)
+rTableroPagos=(function(prev){ return function(){ const r=prev.apply(this,arguments);
+  try{ const box=$i('pa-resumen'); if(!box) return r; const M=_mesTablero, U=v12Unidades(M), tot=v12R2(U.reduce((s,u)=>s+(u.depTot||0),0)); const old=$i('v37-res'); if(old) old.remove(); if(!(tot>0)) return r;
+    const cob=v12R2(U.reduce((s,u)=>s+(u.depCob||0),0)), fal=v12R2(tot-cob);
+    box.insertAdjacentHTML('beforeend','<div id="v37-res" style="flex-basis:100%;font-size:11.5px;line-height:1.5;color:var(--ink2);background:var(--bg);border-radius:8px;padding:7px 10px;">🔒 Fianzas y garantías de '+v4Esc(v4MesNom(M))+': cobradas <strong>'+v4E2(cob)+' €</strong>'+(fal>0.004?' · faltan <strong style="color:var(--rd);">'+v4E2(fal)+' €</strong>':'')+'. Entran en la cuenta, pero no son ingresos (son depósitos que se devuelven).</div>'); }
+  catch(e){ console.warn('v37 resumen',e); }
+  return r; }; })(rTableroPagos);
+
+// Aviso de la firma: no queda hecho hasta que está apuntada también la fianza
+v4AlertasContrato=(function(prev){ return function(co,hoy){ const out=prev.apply(this,arguments);
+  try{ (out||[]).forEach(a=>{ if(a.k!=='cobroF'||!a.auto) return; const f=v37Falta(co); if(!(f>0.004)) return; const H=co.hechos||{};
+    a.auto=false; a.hecho=!!H.cobroF; a.det=String(a.det||'')+' Falta apuntar la fianza y la garantía ('+v4E2(f)+' €): en Pagos, tarjeta de '+v4MesNom(v37FirmaMes(co))+', «🔒 Añadir la fianza».'; }); }
+  catch(e){ console.warn('v37 aviso',e); }
+  return out; }; })(v4AlertasContrato);
+
+// ── Liquidez: dinero de inquilinos que de verdad está en el saldo ──
+v9Depositos=(function(prev){ return function(){ const out=prev.apply(this,arguments);
+  try{ const hoy=v4Hoy(); for(let i=out.length-1;i>=0;i--){ const d=out[i]; if(d.tipo!=='fianza') continue; const co=v4Co(d.id); if(!co) continue; const x=v37Dep(co,hoy); if(!x.sigue) continue;
+      if(x.imp>0.004){ d.imp=v12R2(x.imp); if(x.falta>0.004) d.txt+=' · '+v4E2(x.falta)+' € sin apuntar (no están en el saldo)'; } else out.splice(i,1); } }
+  catch(e){ console.warn('v37 depósitos',e); }
+  return out; }; })(v9Depositos);
+v17DepsEn=function(t){
+  const dev={}, t60=fxAdd(t,-60); let s=0;
+  v9Ctas().forEach(c=>(c.movs||[]).forEach(m=>{ if(m.tipo==='devfianza'&&m.coId&&m.fecha&&(!dev[m.coId]||m.fecha<dev[m.coId])) dev[m.coId]=m.fecha; }));
+  (D.conts||[]).forEach(co=>{ const F=v4F(co); if(!F||F>t||(dev[co.id]&&dev[co.id]<=t)) return; const f=(parseFloat(co.f)||0)+(parseFloat(co.g)||0); if(!(f>0)) return; const L=co.llaves&&co.llaves.L; if(L&&L<t60) return; s+=v37Dep(co,t).imp; });
+  (D.reservas||[]).forEach(r=>{ if(!r||r.coId||r.datosSuprimidos) return; const x=+r.senal||0, f=r.fechaPago||r.O; if(!(x>0)||!f||f>t) return;
+    if(!r.fin||r.fin>t){ s+=x; return; } if(!(r.devolucion&&r.devolucion.fecha&&r.devolucion.fecha<=t)) s+=v4ResImporteDev(r); });
+  return v17R(s);
+};
+v26DepsEn=function(t,own){
+  const dev={}, t60=fxAdd(t,-60); let s=0;
+  v9Ctas().forEach(c=>(c.movs||[]).forEach(m=>{ if(m.tipo==='devfianza'&&m.coId&&m.fecha&&(!dev[m.coId]||m.fecha<dev[m.coId])) dev[m.coId]=m.fecha; }));
+  (D.conts||[]).forEach(co=>{ const F=v4F(co); if(!F||F>t||(dev[co.id]&&dev[co.id]<=t)) return; if(String(v9TitProp(co.propId,F))!==own) return; const f=(parseFloat(co.f)||0)+(parseFloat(co.g)||0); if(!(f>0)) return; const L=co.llaves&&co.llaves.L; if(L&&L<t60) return; s+=v37Dep(co,t).imp; });
+  (D.reservas||[]).forEach(r=>{ if(!r||r.coId||r.datosSuprimidos) return; const x=+r.senal||0, f=r.fechaPago||r.O; if(!(x>0)||!f||f>t) return; if(String(v9TitProp(r.propId,f))!==own) return;
+    if(!r.fin||r.fin>t){ s+=x; return; } if(!(r.devolucion&&r.devolucion.fecha&&r.devolucion.fecha<=t)) s+=v4ResImporteDev(r); });
+  return v17R(s);
+};
 
 </script>
 </body>
