@@ -20997,7 +20997,7 @@ async function v26Copias(){
 // ── Descargar una copia completa (las dos partes) a tu dispositivo ──
 function v26DescargarCopia(){
   const leer=k=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } };
-  const o={app:'RentaControl · Gentaury', version:'4.37', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
+  const o={app:'RentaControl · Gentaury', version:'4.38', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
   const blob=new Blob([JSON.stringify(o)],{type:'application/json'}), a=document.createElement('a'), d=new Date();
   a.href=URL.createObjectURL(blob); a.download='rentacontrol_copia_completa_'+d.v12Dia()+'_'+v26Hhmm(d).replace(':','')+'.json'; document.body.appendChild(a); a.click();
   setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(e){} },2000);
@@ -21872,7 +21872,7 @@ function v30Lineas(x,k,conDep,usados){
 }
 function v30Destino(p,x){ if(p.ctaId==='__no') return '__no'; let c=p.ctaId||''; if(!c){ const co=x.u.co||x.u.entero; if(co&&co.ctaId) c=co.ctaId; else { const d=v9CtaDef(x.own); c=d?d.id:''; } } return String(v9Final(c)||c); }
 function v30Pagadas(x,k,usados,conDep){
-  return (D.pagos||[]).filter(p=>v12Pag(p)&&!p.movId&&(p.mes||'').slice(0,7)===k&&(conDep||!v12EsDep(p))&&(x.ids.includes(String(p.inqId))||(x.u.co&&p.coId===x.u.co.id)))
+  return (D.pagos||[]).filter(p=>v12Pag(p)&&!p.movId&&(p.mes||'').slice(0,7)===k&&(conDep||!v12EsDep(p))&&(+p.imp||0)>0&&p.medio!=='fianza'&&p.medio!=='compensa'&&(x.ids.includes(String(p.inqId))||(x.u.co&&p.coId===x.u.co.id)))
     .map(p=>({key:'r:'+p.id, rec:p, imp:v30R(p.imp), mes:k, x, dest:v30Destino(p,x), fecha:p.fecha||''})).filter(l=>!usados.has(l.key));
 }
 function v30Uniq(ls){ const s=new Set(); return ls.filter(l=>{ if(s.has(l.key)) return false; s.add(l.key); return true; }); }
@@ -22983,9 +22983,14 @@ const V37_CON={fianza:'Fianza', garantia:'Garantía adicional'};
 function v37Tipo(p){ const c=String((p&&p.con)||''); return /garant/i.test(c)?'garantia':/fianza/i.test(c)?'fianza':''; }
 function v37FirmaMes(co){ const F=co&&v4F(co); return F?F.slice(0,7):''; }
 // Fianzas y garantías apuntadas en Pagos para este contrato
+// (con un índice por contrato e inquilino que se rehace cuando cambian los datos: se consulta para cada contrato y cada mes)
+function v37Idx(){ const C=v37Cache(); if(C.idx) return C.idx; const byCo=new Map(), byInq=new Map(), put=(m,k,x)=>{ let a=m.get(k); if(!a){ a=[]; m.set(k,a); } a.push(x); };
+  (D.pagos||[]).forEach(p=>{ if(!p||!v12EsDep(p)) return; const c=p.coId||(p.dep37&&p.dep37.coId); if(c) put(byCo,String(c),p); else if(p.inqId!=null) put(byInq,String(p.inqId),p); });
+  C.idx={byCo,byInq}; return C.idx; }
 function v37Recs(co){
-  const ids=[co.inqId,co.inqId2].filter(Boolean).map(String);
-  return (D.pagos||[]).filter(p=>p&&v12EsDep(p)&&(p.coId===co.id||(p.dep37&&p.dep37.coId===co.id)||(!p.coId&&!(p.dep37&&p.dep37.coId)&&ids.includes(String(p.inqId))&&v12RecDeCo(p,co,p.mes||v37FirmaMes(co)))));
+  const I=v37Idx(), out=(I.byCo.get(String(co.id))||[]).slice();
+  [co.inqId,co.inqId2].filter(Boolean).forEach(i=>(I.byInq.get(String(i))||[]).forEach(p=>{ if(v12RecDeCo(p,co,p.mes||v37FirmaMes(co))) out.push(p); }));
+  return out;
 }
 // Señal de la reserva de la que viene el contrato: se descuenta de la fianza y la garantía (primero de la fianza)
 function v37Res(co){ const r=co.resId?v4Res(co.resId):(D.reservas||[]).find(x=>x&&x.coId===co.id); return r&&!r.datosSuprimidos&&(+r.senal||0)>0?r:null; }
@@ -22995,16 +23000,20 @@ function v37Partes(co){
 }
 // Flujos y saldos fijados (se calculan una vez por cambio de datos: se consultan para cada tarjeta)
 let _v37C={k:'', v:null};
+// La clave es barata: versión de los datos (sube con cada guardado), nº de pagos y estado de las cuentas
+let _v37Ver=0;
+saveAndSync=(function(prev){ return function(){ _v37Ver++; return prev.apply(this,arguments); }; })(saveAndSync);
 function v37Cache(){
-  let k=''; try{ k=v4Hoy()+'|'+v30Huella()+'|'+v9Ctas().map(c=>c.id+':'+(c.saldoFecha||'')+':'+(c.saldoHora||'')+':'+(c.saldoTs||'')+':'+(c.saldoIni===undefined?'':c.saldoIni)+':'+((c.movs||[]).length)+':'+(c._upd||'')).join(','); }catch(e){ k=String(Date.now()); }
-  if(_v37C.v&&_v37C.k===k) return _v37C.v;
+  let k=''; try{ k=v4Hoy()+'|'+_v37Ver+'|'+(D.pagos||[]).length+'|'+(D.conts||[]).length+'|'+v9Ctas().map(c=>c.id+':'+(c.saldoFecha||'')+':'+(c.saldoHora||'')+':'+(c.saldoTs||'')+':'+(c.saldoIni===undefined?'':c.saldoIni)+':'+((c.movs||[]).length)+':'+(c._upd||'')).join(','); }catch(e){ k=String(Date.now()); }
+  const refs=[D,D.pagos,D.conts,D.ctasBanc,D.reservas];   // si se cargan datos nuevos (Drive, otro dispositivo), son otros objetos
+  if(_v37C.v&&_v37C.k===k&&_v37C.refs&&refs.every((x,i)=>x===_v37C.refs[i])) return _v37C.v;
   if(_v37Ocup) return {fl:[], sig:new Map(), tmp:true};
   // Sin la clasificación de la conciliación (que a su vez pregunta por estas líneas): los flujos y los saldos fijados no dependen de ella
   let fl=[]; const o=_v30Ocup; _v37Ocup=true; try{ _v30Ocup=true; fl=v9Flujos(); } finally{ _v30Ocup=o; _v37Ocup=false; }
-  const v={fl, sig:new Map()}; _v37C={k, v}; return v;
+  const v={fl, sig:new Map()}; _v37C={k, v, refs}; return v;
 }
 let _v37Ocup=false;
-function v37Reset(){ _v37C={k:'', v:null}; }
+function v37Reset(){ _v37C={k:'', v:null}; _v37Ver++; }
 // ¿El dinero de la firma llega a su cuenta después del saldo que se puso (o se fijó con el banco)? Entonces la fianza solo está en el
 // saldo si se apunta. Si llegó antes, ya estaba dentro de ese saldo (como hasta ahora).
 function v37Sigue(co){
@@ -23168,6 +23177,271 @@ v26DepsEn=function(t,own){
     if(!r.fin||r.fin>t){ s+=x; return; } if(!(r.devolucion&&r.devolucion.fecha&&r.devolucion.fecha<=t)) s+=v4ResImporteDev(r); });
   return v17R(s);
 };
+
+// ══ v4.38 · La salida bien registrada: renta de los días no disfrutados, fianza devuelta y retención ══
+// · «💶 Devolución en la salida» (ficha del contrato): calcula y registra de una vez lo que se devuelve en la entrega de llaves.
+//   - Renta pagada de días posteriores al último día que se cobra: se apunta como «Devolución de renta» (negativa) del mes al que
+//     corresponde. Los ingresos de ese mes (y el IRPF) quedan en la renta de verdad (p. ej., 144,52 € en vez de 280 €).
+//   - Facturas y deudas pendientes: se pagan con la fianza (sin mover dinero: ya estaba en la cuenta) y cuentan como cobradas.
+//   - Retención (100 €/persona): sigue siendo dinero del inquilino hasta liquidarla.
+//   - Lo que se devuelve de la fianza sale de la cuenta como «Devolución de fianza y garantía» y deja de contar como dinero de
+//     inquilinos solo por ese importe.
+// · «💶 Retención»: aplica las facturas que lleguen después, devuelve el sobrante (sale de la cuenta) y la retención deja de contar.
+// · Liquidez neta: dinero de inquilinos = fianza − devuelto − aplicado a deudas, hasta liquidar la retención (antes, una
+//   devolución parcial lo quitaba entero).
+// · Todo se puede deshacer.
+V21_MEDIO.fianza='descontado de la fianza'; V21_MEDIO.compensa='descontado de la renta devuelta';
+v21TxtCobro=(function(prev){ return function(p){ if(p&&(p.medio==='fianza'||p.medio==='compensa')) return ' · '+V21_MEDIO[p.medio]; return prev.apply(this,arguments); }; })(v21TxtCobro);
+function v38Ids(co){ return [co.inqId,co.inqId2].filter(Boolean).map(String); }
+function v38EsDevRenta(p){ return !!(p&&p.dev38&&p.dev38.tipo==='renta'); }
+
+// ── Renta pagada de días que ya no se deben (desde el día siguiente al último que se cobra) ──
+function v38DevRenta(co){
+  const fin=co&&v4FinCobro(co); if(!fin) return {tot:0, ls:[]}; const m0=fin.slice(0,7), ids=v38Ids(co);
+  const meses=[...new Set((D.pagos||[]).filter(p=>p&&v12EsAlq(p)&&v12Pag(p)&&p.mes&&p.mes>=m0&&(p.coId===co.id||ids.includes(String(p.inqId)))&&v12RecDeCo(p,co,p.mes)).map(p=>p.mes))].sort();
+  const ls=[];
+  meses.forEach(m=>{ const pag=v12R2(v12AlqRecs(co,m).filter(v12Pag).reduce((s,p)=>s+(+p.imp||0),0)), deb=v12R2(v4RentaMes(co,m)||0);
+    const ya=v12R2(-(D.pagos||[]).filter(p=>v38EsDevRenta(p)&&p.dev38.coId===co.id&&p.mes===m&&v12Pag(p)).reduce((s,p)=>s+(+p.imp||0),0));
+    const d=v12R2(pag-deb-ya); if(d>0.004) ls.push({mes:m, pagado:pag, debido:deb, ya, dev:d, desde:m===m0?fxAdd(fin,1):m+'-01', hasta:v4FinMes(m)}); });
+  return {tot:v12R2(ls.reduce((s,x)=>s+x.dev,0)), ls};
+}
+v4DevolverRenta=function(co){ try{ return v38DevRenta(co).tot; }catch(e){ console.warn('v38 renta',e); return 0; } };
+
+// ── Lo que el inquilino debe (facturas que han llegado, reembolsos, rentas sin pagar…): se paga con la fianza ──
+function v38Pend(co){ const ids=v38Ids(co);
+  return (D.pagos||[]).filter(p=>p&&ids.includes(String(p.inqId))&&!v12Pag(p)&&!v12EsDep(p)&&(+p.imp||0)>0.004&&(!p.rep||!p.rep.coId||p.rep.coId===co.id)&&(!p.coId||p.coId===co.id)&&p.con!=='Bonificación pago rápido')
+    .sort((a,b)=>String(a.mes||'').localeCompare(String(b.mes||''))||String(a.con||'').localeCompare(String(b.con||''))); }
+function v38TxtDeuda(p){ return (v12EsAlq(p)?'Renta sin pagar':String(p.con||'Pago'))+(p.mes?' · '+v4MesNom(p.mes):'')+(p.rep&&p.rep.liq?' (llegó después de la salida)':''); }
+
+// ── Dinero de inquilinos de un contrato: lo que se tiene de su fianza y garantía ──
+function v38Idx(){ const C=v37Cache(); if(C.i38) return C.i38; const dev=new Map(), apl=new Map(), put=(m,k,x)=>{ let a=m.get(k); if(!a){ a=[]; m.set(k,a); } a.push(x); };
+  v9Ctas().forEach(c=>(c.movs||[]).forEach(m=>{ if(m&&m.tipo==='devfianza'&&m.coId) put(dev,String(m.coId),m); }));
+  (D.pagos||[]).forEach(p=>{ if(p&&p.fianzaCo) put(apl,String(p.fianzaCo),p); });
+  C.i38={dev,apl}; return C.i38; }
+function v38Devuelto(co,t){ let s=0; (v38Idx().dev.get(String(co.id))||[]).forEach(m=>{ if(m.tipo==='devfianza'&&m.coId===co.id&&m.fecha&&m.fecha<=t) s+=Math.abs(+m.imp||0); });
+  (co.dev38||[]).forEach(x=>{ if(x&&x.fecha&&x.fecha<=t) s+=Math.abs(+x.imp||0); }); return v12R2(s); }
+function v38Aplicado(co,t){ return v12R2((v38Idx().apl.get(String(co.id))||[]).filter(p=>p.fianzaCo===co.id&&p.medio==='fianza'&&v12Pag(p)&&(p.fecha||'')<=t).reduce((s,p)=>s+(+p.imp||0),0)); }
+function v38Dep(co,t){
+  const F=co&&v4F(co); if(!F||F>t) return 0; const P=v37Partes(co); if(!(P.tot>0)) return 0;
+  const L=co.llaves&&co.llaves.L; if(L&&L<fxAdd(t,-60)) return 0;            // como hasta ahora: pasados 60 días desde las llaves, ya está liquidada
+  const r=co.retencion||{}; if(r.liquidada&&r.liquidada<=t) return 0;
+  return v12R2(Math.max(0,v37Dep(co,t).imp-v38Devuelto(co,t)-v38Aplicado(co,t)));
+}
+v9Depositos=(function(prev){ return function(){ const out=prev.apply(this,arguments).filter(d=>d.tipo!=='fianza'), hoy=v4Hoy(), cs=[];
+  (D.conts||[]).forEach(co=>{ let imp=0; try{ imp=v38Dep(co,hoy); }catch(e){ console.warn('v38 dep',e); } if(!(imp>0.004)) return;
+    const F=v4F(co), L=co.llaves&&co.llaves.L, x=v37Dep(co,hoy), dv=v12R2(v38Devuelto(co,hoy)+v38Aplicado(co,hoy));
+    cs.push({tipo:'fianza', id:co.id, imp, txt:'Fianza y garantía · '+v4Nombres(co)+' · '+v4Lugar(co)+(L?' (llaves entregadas el '+v4F2(L)+')':'')+(dv>0.004?' · retenido hasta liquidar la retención':'')+(x.sigue&&x.falta>0.004?' · '+v4E2(x.falta)+' € sin apuntar (no están en el saldo)':''), tit:v9TitProp(co.propId,F)}); });
+  return cs.concat(out); }; })(v9Depositos);
+function v38ResEn(t,own){ let s=0; (D.reservas||[]).forEach(r=>{ if(!r||r.coId||r.datosSuprimidos) return; const x=+r.senal||0, f=r.fechaPago||r.O; if(!(x>0)||!f||f>t) return; if(own!==undefined&&String(v9TitProp(r.propId,f))!==own) return;
+  if(!r.fin||r.fin>t){ s+=x; return; } if(!(r.devolucion&&r.devolucion.fecha&&r.devolucion.fecha<=t)) s+=v4ResImporteDev(r); }); return s; }
+v17DepsEn=function(t){ let s=0; (D.conts||[]).forEach(co=>{ s+=v38Dep(co,t); }); return v17R(s+v38ResEn(t)); };
+v26DepsEn=function(t,own){ let s=0; (D.conts||[]).forEach(co=>{ const F=v4F(co); if(!F||String(v9TitProp(co.propId,F))!==own) return; s+=v38Dep(co,t); }); return v17R(s+v38ResEn(t,own)); };
+
+// ── Ingresos: la devolución de renta resta de la renta de su mes ──
+v22Lineas=(function(prev){ return function(){ const L=prev.apply(this,arguments);
+  try{ if(L&&!L.__v38){ const ids=new Set((D.pagos||[]).filter(v38EsDevRenta).map(p=>String(p.id))); if(ids.size) L.forEach(l=>{ if(l.src==='pago'&&l.t==='otr'&&ids.has(String(l.id))) l.t='ren'; }); try{ Object.defineProperty(L,'__v38',{value:true}); }catch(e){} } }catch(e){ console.warn('v38 ingresos',e); }
+  return L; }; })(v22Lineas);
+
+// ── Calcular la devolución ──
+function v38Calc(co,o){
+  const P=v37Partes(co), gar=P.tot, deu=v38Pend(co).filter(p=>o.sel.has(String(p.id))), R=v38DevRenta(co);
+  let disp=gar; const cF=[], resto=[];
+  deu.forEach(p=>{ const imp=v12R2(+p.imp||0); if(imp<=disp+0.004){ cF.push(p); disp=v12R2(disp-imp); } else resto.push(p); });
+  const ret=v12R2(Math.max(0,Math.min(o.ret,disp))), devF=v12R2(disp-ret);
+  let devR=R.tot; const cR=[], quedan=[];
+  resto.forEach(p=>{ const imp=v12R2(+p.imp||0); if(o.comp&&imp<=devR+0.004){ cR.push(p); devR=v12R2(devR-imp); } else quedan.push(p); });
+  const sum=a=>v12R2(a.reduce((s,p)=>s+(+p.imp||0),0));
+  return {P, gar, R, cF, cR, quedan, deuF:sum(cF), deuR:sum(cR), falta:sum(quedan), ret, devF, devR, total:v12R2(devF+devR)};
+}
+function v38CtaDef(co){ const fin=v4FinCobro(co)||v4Hoy(), pA=v4PagoAlquiler(co,fin.slice(0,7)); if(pA&&pA.ctaId&&pA.ctaId!=='__no'&&v9Cta(pA.ctaId)) return String(pA.ctaId);
+  try{ return v21CtaCobro({co, propId:co.propId},'transferencia')||''; }catch(e){ return co.ctaId||''; } }
+function v38TxtDias(x){ return x.desde===x.mes+'-01'&&x.hasta===v4FinMes(x.mes)?v4MesNom(x.mes)+' entero':'del '+v4DM(x.desde)+' al '+v4DM(x.hasta); }
+
+// ── «💶 Devolución en la salida» ──
+function v38Salida(coId){
+  const co=v4Co(coId); if(!co) return; if(co.liq38){ v38VerLiq(coId); return; }
+  const fin=v4FinCobro(co), L=co.llaves&&co.llaves.L, hoy=v4Hoy(), fecha=L||(fin&&fin<hoy?fin:hoy), deu=v38Pend(co), q=v4Liquidacion(co), x37=v37Dep(co,hoy);
+  const ret0=q.ret, sel=new Set(deu.map(p=>String(p.id)));
+  const chk=(id,on,txt)=>'<label style="display:flex;gap:8px;align-items:flex-start;text-transform:none;letter-spacing:0;font-size:12px;font-weight:400;color:var(--ink);"><input type="checkbox" id="'+id+'" style="width:auto;margin-top:2px;"'+(on?' checked':'')+' onchange="v38Pintar(\''+coId+'\')"><span>'+txt+'</span></label>';
+  const html='<div style="font-size:12px;color:var(--ink3);margin-bottom:10px;">'+v4Esc(v4NombresCompletos(co))+' · '+v4Esc(v4Lugar(co))+' · se cobra hasta el <strong>'+v4F2(fin)+'</strong></div>'
+   +(x37.sigue&&x37.falta>0.004?'<div class="alert alert-y" style="font-size:11.5px;line-height:1.5;margin-bottom:10px;">⚠️ De su fianza constan '+v4E2(x37.falta)+' € sin apuntar en Pagos. Apúntalos primero («🔒 Añadir la fianza» en la tarjeta del mes de la firma) para que la cuenta cuadre.</div>':'')
+   +(deu.length?'<div class="form-section" style="margin-top:0;">Lo que debe (se descuenta de la fianza)</div><div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;">'+deu.map(p=>chk('v38-d-'+p.id,true,v4Esc(v38TxtDeuda(p))+' · <span class="mono">'+v4E2(p.imp)+'&nbsp;€</span>')).join('')+'</div>':'<div style="font-size:12px;color:var(--ink2);margin-bottom:10px;">✓ No hay facturas ni pagos pendientes.</div>')
+   +'<div class="fg"><div class="fgrp"><label>Retención para las facturas que falten (€)</label><input type="number" step="0.01" min="0" id="v38-ret" value="'+ret0+'" oninput="v38Pintar(\''+coId+'\')"></div>'
+   +'<div class="fgrp"><label>Fecha de la devolución</label><input type="date" id="v38-f" value="'+fecha+'" max="'+hoy+'" oninput="v38Pintar(\''+coId+'\')"></div>'
+   +'<div class="fgrp"><label>Forma de pago</label><select id="v38-medio" onchange="v38Medio(\''+coId+'\')"><option value="transferencia">🏦 Transferencia</option><option value="bizum">📱 Bizum</option><option value="efectivo">💶 Efectivo</option></select></div>'
+   +'<div class="fgrp"><label>Cuenta de la que sale</label><select id="v38-cta" onchange="this.dataset.manual=\'1\';v38Pintar(\''+coId+'\')">'+v21OptsCtas(v38CtaDef(co))+'</select></div></div>'
+   +'<div style="display:flex;flex-direction:column;gap:6px;margin:8px 0 4px;">'+chk('v38-comp',true,'Si la fianza no alcanza, descontar lo que falte de la renta a devolver')
+   +(L?'':chk('v38-ll',true,'Las llaves se entregan ese día'))+(L&&co.llaves.anexoII?'':chk('v38-a2',true,'Anexo II (documento de finalización) firmado'))+'</div>'
+   +'<div id="v38-res" style="margin-top:10px;"></div>';
+  v4Modal('💶 Devolución en la salida',html,'<button class="btn btn-primary" id="v38-ok" onclick="v38Guardar(\''+coId+'\')">Registrar la devolución</button>');
+  const ft=document.querySelector('#m-v4 .modal-footer'); if(ft){ ft.style.flexWrap='wrap'; ft.style.rowGap='8px'; }
+  v38Pintar(coId);
+}
+function v38Medio(coId){ const co=v4Co(coId), s=$i('v38-cta'); if(!co||!s) return; if(s.dataset.manual!=='1'){ const m=gi('v38-medio'); s.value=m==='efectivo'?v21CtaCobro({co,propId:co.propId},'efectivo'):v38CtaDef(co); } v38Pintar(coId); }
+function v38Leer(co){ const deu=v38Pend(co), sel=new Set(deu.filter(p=>{ const e=$i('v38-d-'+p.id); return !e||e.checked; }).map(p=>String(p.id)));
+  return {sel, ret:Math.max(0,v12R2(parseFloat(String(gi('v38-ret')).replace(',','.'))||0)), comp:!!($i('v38-comp')&&$i('v38-comp').checked), f:gi('v38-f'), medio:gi('v38-medio')||'transferencia', cta:gi('v38-cta')}; }
+function v38Pintar(coId){
+  const co=v4Co(coId), b=$i('v38-res'); if(!co||!b) return; const o=v38Leer(co), x=v38Calc(co,o), lim=o.f?v4AddM(o.f,1):'';
+  const fila=(k,v,st)=>'<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 2px;border-bottom:1px dashed var(--line);font-size:12.5px;'+(st||'')+'"><span>'+k+'</span><span class="mono" style="white-space:nowrap;">'+v+'</span></div>';
+  const c=o.cta&&o.cta!=='__no'?v9Cta(o.cta):null;
+  b.innerHTML='<div style="background:var(--bg);border-radius:10px;padding:8px 12px;">'
+   +fila('Fianza'+(x.P.g>0?' + garantía':''),v4E2(x.gar)+'&nbsp;€')
+   +(x.deuF>0?fila('− Lo que debe, pagado con la fianza','−'+v4E2(x.deuF)+'&nbsp;€'):'')
+   +fila('− Retención hasta el '+(lim?v4F2(lim):'—')+' (facturas que falten)','−'+v4E2(x.ret)+'&nbsp;€')
+   +fila('= Fianza que se devuelve',v4E2(x.devF)+'&nbsp;€','font-weight:600;')
+   +x.R.ls.map(r=>fila('+ Renta pagada de días sin contrato ('+v38TxtDias(r)+')',v4E2(r.dev)+'&nbsp;€')).join('')
+   +(x.deuR>0?fila('− Lo que debe, descontado de la renta','−'+v4E2(x.deuR)+'&nbsp;€'):'')
+   +fila('<strong>Total a devolver</strong>','<strong>'+v4E2(x.total)+'&nbsp;€</strong>','border-bottom:none;font-size:13.5px;')+'</div>'
+   +(x.falta>0.004?'<div class="alert alert-r" style="font-size:11.5px;margin-top:8px;">La fianza no alcanza: quedan '+v4E2(x.falta)+' € pendientes que tiene que pagar (siguen en Pagos).</div>':'')
+   +'<div style="font-size:11px;color:var(--ink3);line-height:1.55;margin-top:8px;">Sale '+(c?'de «'+v4Esc(c.nom||c.banco||'la cuenta')+'»':'sin cuenta (efectivo en mano)')+(o.f?' el '+v4F2(o.f):'')+'. '+(x.R.tot>0?'La renta devuelta resta de los ingresos de '+x.R.ls.map(r=>v4MesNom(r.mes)).join(' y ')+' (no es ingreso). ':'')+'La retención sigue contando como dinero del inquilino hasta liquidarla («💶 Retención», como máximo el '+(lim?v4F2(lim):'—')+', art. 36.4 LAU).</div>';
+  const ok=$i('v38-ok'); if(ok) ok.textContent='Registrar la devolución ('+v4E2(x.total)+' €)';
+}
+function v38Guardar(coId){
+  const co=v4Co(coId); if(!co||co.liq38) return; const o=v38Leer(co); if(!o.f){ toast('Indica la fecha de la devolución',false); return; } if(o.f>v4Hoy()){ toast('La fecha no puede ser futura',false); return; }
+  const x=v38Calc(co,o), ts=Date.now(), cta=o.cta||v38CtaDef(co)||'', nom=v4Nombres(co), lim=v4AddM(o.f,1), liq={fecha:o.f, ts, cta, medio:o.medio, gar:x.gar, ret:x.ret, devF:x.devF, devR:x.devR, total:x.total, cubF:[], cubR:[], devIds:[], movId:'', cash:'', llavesNuevas:false, a2Nuevo:false};
+  const pagar=(p,medio,c)=>{ Object.assign(p,{estado:'pagado', fecha:o.f, cobTs:ts, medio, ctaId:c, fianzaCo:co.id, v38Tag:'liq', _upd:ts}); };
+  x.cF.forEach(p=>{ pagar(p,'fianza','__no'); liq.cubF.push(p.id); });
+  x.cR.forEach(p=>{ pagar(p,'compensa',cta||'__no'); liq.cubR.push(p.id); });    // se compensan con la renta que se devuelve: entra lo mismo que deja de salir
+  if(x.devF>0.004){ const c=cta&&cta!=='__no'?v9Cta(v9Final(cta)||cta):null;
+    if(c){ const m={id:uid(), tipo:'devfianza', fecha:o.f, imp:-x.devF, coId:co.id, concepto:nom+' · retenidos '+v4E2(x.ret)+' € hasta el '+v4F2(lim), v38:true}; c.movs=(c.movs||[]).concat([m]); c._upd=ts; liq.movId=m.id; liq.movCta=c.id; }
+    else { const e={id:uid(), fecha:o.f, imp:x.devF, liq:true}; co.dev38=(co.dev38||[]).concat([e]); liq.cash=e.id; } }
+  let comp=x.deuR; x.R.ls.forEach(r=>{ const imp=v12R2(r.dev); if(!(imp>0.004)) return;
+    const p={id:uid(), inqId:v4PagadorInq(co), coId:co.id, con:'Devolución de renta', mes:r.mes, imp:-imp, estado:'pagado', fecha:o.f, cobTs:ts, medio:o.medio, ctaId:cta||'__no',
+      notas:'Renta pagada de días sin contrato ('+v38TxtDias(r)+'): se cobra hasta el '+v4F2(v4FinCobro(co)), dev38:{tipo:'renta', coId:co.id, desde:r.desde, hasta:r.hasta}, _upd:ts};
+    D.pagos.push(p); liq.devIds.push(p.id); });
+  if($i('v38-ll')&&$i('v38-ll').checked&&!(co.llaves&&co.llaves.L)){ co.llaves=Object.assign({},co.llaves||{},{L:o.f}); liq.llavesNuevas=true; }
+  if($i('v38-a2')&&$i('v38-a2').checked&&!(co.llaves&&co.llaves.anexoII)){ co.llaves=Object.assign({},co.llaves||{},{anexoII:true}); liq.a2Nuevo=true; }
+  co.liq38=liq; v37Reset(); try{ _v22Cache=null; }catch(e){}
+  try{ v4Guardar(co,'Devolución registrada'); }catch(e){ saveAndSync(); } closeM('m-v4');
+  try{ v12RefrescarPagos(); }catch(e){} try{ rCtasBanc(); }catch(e){} try{ v4Gestionar(coId); }catch(e){}
+  toast('↩️ '+v4E2(x.total)+' € devueltos a '+nom+' (fianza '+v4E2(x.devF)+' €'+(x.devR>0?' + renta '+v4E2(x.devR)+' €':'')+') · retenidos '+v4E2(x.ret)+' € hasta el '+v4F2(lim));
+}
+function v38VerLiq(coId){ const co=v4Co(coId), q=co&&co.liq38; if(!q) return; const c=q.movCta?v9Cta(q.movCta):(q.cta&&q.cta!=='__no'?v9Cta(q.cta):null);
+  const fila=(k,v)=>'<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 2px;border-bottom:1px dashed var(--line);font-size:12.5px;"><span>'+k+'</span><span class="mono" style="white-space:nowrap;">'+v+'</span></div>';
+  const P=id=>(D.pagos||[]).find(p=>p.id===id);
+  v4Modal('💶 Devolución en la salida','<div style="font-size:12px;color:var(--ink3);margin-bottom:10px;">'+v4Esc(v4NombresCompletos(co))+' · '+v4Esc(v4Lugar(co))+'</div><div style="background:var(--bg);border-radius:10px;padding:8px 12px;">'
+    +fila('Registrada el',v4F2(q.fecha)+' · '+(V21_MEDIO[q.medio]||q.medio)+(c?' · «'+v4Esc(c.nom||'cuenta')+'»':' · sin cuenta'))+fila('Fianza'+(q.gar>0?'':''),v4E2(q.gar)+'&nbsp;€')
+    +q.cubF.map(id=>{ const p=P(id); return p?fila('− '+v4Esc(v38TxtDeuda(p))+' (con la fianza)','−'+v4E2(p.imp)+'&nbsp;€'):''; }).join('')
+    +fila('− Retención',' −'+v4E2(q.ret)+'&nbsp;€')+fila('Fianza devuelta',v4E2(q.devF)+'&nbsp;€')
+    +q.devIds.map(id=>{ const p=P(id); return p?fila('Renta devuelta ('+v38TxtDias({mes:p.mes,desde:p.dev38.desde,hasta:p.dev38.hasta})+')',v4E2(-p.imp)+'&nbsp;€'):''; }).join('')
+    +q.cubR.map(id=>{ const p=P(id); return p?fila('− '+v4Esc(v38TxtDeuda(p))+' (de la renta)','−'+v4E2(p.imp)+'&nbsp;€'):''; }).join('')
+    +fila('<strong>Total devuelto</strong>','<strong>'+v4E2(q.total)+'&nbsp;€</strong>')+'</div>'
+    +'<div style="font-size:11px;color:var(--ink3);margin-top:8px;line-height:1.5;">La retención ('+v4E2(q.ret)+' €) se liquida en «💶 Retención», como máximo el '+v4F2(v4AddM(q.fecha,1))+'.</div>',
+    '<button class="btn btn-danger" onclick="v38Deshacer(\''+coId+'\')">Deshacer la devolución</button>');
+  const ft=document.querySelector('#m-v4 .modal-footer'); if(ft){ ft.style.flexWrap='wrap'; ft.style.rowGap='8px'; } }
+function v38Deshacer(coId,sinConfirmar){
+  const co=v4Co(coId), q=co&&co.liq38; if(!q) return; if(!sinConfirmar&&typeof confirm==='function'&&!confirm('¿Deshacer la devolución registrada el '+v4F2(q.fecha)+'? Se quitan la devolución de la fianza y la de la renta, y lo que se pagó con la fianza vuelve a quedar pendiente'+(co.retencion&&co.retencion.v38?' (también la liquidación de la retención)':'')+'.')) return;
+  if(co.retencion&&co.retencion.v38) v38RetDeshacer(coId,true);   // depende de esta devolución
+  if(q.movId){ v9Ctas().forEach(c=>{ if((c.movs||[]).some(m=>m.id===q.movId)){ c.movs=c.movs.filter(m=>m.id!==q.movId); c._upd=Date.now(); } }); }
+  if(q.cash) co.dev38=(co.dev38||[]).filter(x=>x.id!==q.cash);
+  D.pagos=(D.pagos||[]).filter(p=>!(q.devIds||[]).includes(p.id));
+  (q.cubF||[]).concat(q.cubR||[]).forEach(id=>{ const p=(D.pagos||[]).find(x=>x.id===id); if(!p) return; p.estado='pendiente'; p.fecha=''; ['cobTs','medio','ctaId','fianzaCo','v38Tag'].forEach(k=>delete p[k]); p._upd=Date.now(); });
+  if(q.llavesNuevas&&co.llaves){ delete co.llaves.L; } if(q.a2Nuevo&&co.llaves){ delete co.llaves.anexoII; } if(co.llaves&&!co.llaves.L&&!co.llaves.anexoII&&!co.llaves.notas) delete co.llaves;
+  delete co.liq38; v37Reset(); try{ _v22Cache=null; }catch(e){}
+  try{ v4Guardar(co,'Devolución deshecha'); }catch(e){ saveAndSync(); } try{ closeM('m-v4'); }catch(e){} try{ v12RefrescarPagos(); }catch(e){} try{ rCtasBanc(); }catch(e){} try{ v4Gestionar(coId); }catch(e){}
+}
+
+// ── «💶 Retención»: facturas que llegan después y devolución del sobrante ──
+v4Retencion=function(coId){
+  const co=v4Co(coId); if(!co) return; const r=co.retencion||{};
+  if(r.v38){ v38VerRet(coId); return; }
+  const hoy=v4Hoy(), L=co.llaves&&co.llaves.L, R=co.liq38?co.liq38.ret:v38Dep(co,hoy), deu=v38Pend(co);
+  const chk=(id,on,txt)=>'<label style="display:flex;gap:8px;align-items:flex-start;text-transform:none;letter-spacing:0;font-size:12px;font-weight:400;color:var(--ink);"><input type="checkbox" id="'+id+'" style="width:auto;margin-top:2px;"'+(on?' checked':'')+' onchange="v38RetPintar(\''+coId+'\')"><span>'+txt+'</span></label>';
+  v4Modal('💶 Retención','<div style="font-size:12px;color:var(--ink3);margin-bottom:10px;">'+v4Esc(v4NombresCompletos(co))+' · '+v4Esc(v4Lugar(co))+(L?' · llaves el '+v4F2(L)+' · liquidar como máximo el <strong>'+v4F2(v4AddM(L,1))+'</strong>':'')+'</div>'
+    +'<div style="font-size:12.5px;margin-bottom:8px;">Retenido: <strong class="mono">'+v4E2(R)+'&nbsp;€</strong></div>'
+    +(deu.length?'<div class="form-section" style="margin-top:0;">Facturas y pagos pendientes (se pagan con la retención)</div><div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;">'+deu.map(p=>chk('v38r-d-'+p.id,true,v4Esc(v38TxtDeuda(p))+' · <span class="mono">'+v4E2(p.imp)+'&nbsp;€</span>')).join('')+'</div>':'<div style="font-size:12px;color:var(--ink2);margin-bottom:10px;">No hay facturas ni pagos pendientes.</div>')
+    +'<div class="fg"><div class="fgrp"><label>Fecha de la comunicación con el cálculo</label><input type="date" id="v38r-c" value="'+(r.comunicada||hoy)+'"></div>'
+    +'<div class="fgrp"><label>Fecha de la devolución</label><input type="date" id="v38r-f" value="'+hoy+'" max="'+hoy+'"></div>'
+    +'<div class="fgrp"><label>Forma de pago</label><select id="v38r-medio"><option value="transferencia">🏦 Transferencia</option><option value="bizum">📱 Bizum</option><option value="efectivo">💶 Efectivo</option></select></div>'
+    +'<div class="fgrp"><label>Cuenta de la que sale</label><select id="v38r-cta">'+v21OptsCtas((co.liq38&&co.liq38.cta)||v38CtaDef(co))+'</select></div></div>'
+    +'<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">'+chk('v38r-l',!r.liquidada,'Liquidar ahora: pagar con la retención lo marcado y devolver lo que sobre')
+    +'<label style="display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0;font-size:12px;font-weight:400;"><input type="checkbox" id="v38r-p" style="width:auto;"'+(r.faltaPagada?' checked':'')+'> Si no alcanzó: el inquilino ya pagó la diferencia</label></div>'
+    +'<div id="v38r-res" style="margin-top:10px;"></div>',
+    '<button class="btn btn-primary" onclick="v38RetGuardar(\''+coId+'\')">Guardar</button>');
+  const ft=document.querySelector('#m-v4 .modal-footer'); if(ft){ ft.style.flexWrap='wrap'; ft.style.rowGap='8px'; }
+  v38RetPintar(coId);
+};
+function v38RetCalc(co){ const hoy=v4Hoy(), R=v12R2(co.liq38?co.liq38.ret:v38Dep(co,hoy)), deu=v38Pend(co).filter(p=>{ const e=$i('v38r-d-'+p.id); return !e||e.checked; });
+  let disp=R; const cub=[], quedan=[]; deu.forEach(p=>{ const imp=v12R2(+p.imp||0); if(imp<=disp+0.004){ cub.push(p); disp=v12R2(disp-imp); } else quedan.push(p); });
+  return {R, cub, quedan, usado:v12R2(R-disp), sobra:disp, falta:v12R2(quedan.reduce((s,p)=>s+(+p.imp||0),0))}; }
+function v38RetPintar(coId){ const co=v4Co(coId), b=$i('v38r-res'); if(!co||!b) return; const x=v38RetCalc(co);
+  b.innerHTML='<div style="background:var(--bg);border-radius:10px;padding:8px 12px;font-size:12.5px;line-height:1.7;">Retenido '+v4E2(x.R)+' € − facturas '+v4E2(x.usado)+' € = <strong>se devuelven '+v4E2(x.sobra)+' €</strong>'+(x.falta>0.004?'<br><span style="color:var(--rd);">No alcanza: faltan '+v4E2(x.falta)+' €, que tiene que pagar en 10 días (siguen en Pagos).</span>':'')+'</div>'; }
+function v38RetGuardar(coId){
+  const co=v4Co(coId); if(!co) return; const x=v38RetCalc(co), liq=!!($i('v38r-l')&&$i('v38r-l').checked), f=gi('v38r-f')||v4Hoy(), com=gi('v38r-c')||f, ts=Date.now();
+  if(!liq){ co.retencion={comunicada:com, liquidada:'', falta:x.falta, sobra:x.falta>0?0:x.sobra, faltaPagada:!!($i('v38r-p')&&$i('v38r-p').checked)}; try{ v4Guardar(co,'Retención guardada'); }catch(e){ saveAndSync(); } closeM('m-v4'); return; }
+  if(f>v4Hoy()){ toast('La fecha no puede ser futura',false); return; }
+  const cta=gi('v38r-cta')||v38CtaDef(co)||'', medio=gi('v38r-medio')||'transferencia', v={fecha:f, ts, cta, medio, cub:[], movId:'', cash:'', R:x.R};
+  x.cub.forEach(p=>{ Object.assign(p,{estado:'pagado', fecha:f, cobTs:ts, medio:'fianza', ctaId:'__no', fianzaCo:co.id, v38Tag:'ret', _upd:ts}); v.cub.push(p.id); });
+  if(x.sobra>0.004){ const c=cta&&cta!=='__no'?v9Cta(v9Final(cta)||cta):null;
+    if(c){ const m={id:uid(), tipo:'devfianza', fecha:f, imp:-x.sobra, coId:co.id, concepto:v4Nombres(co)+' · sobrante de la retención', v38:true}; c.movs=(c.movs||[]).concat([m]); c._upd=ts; v.movId=m.id; v.movCta=c.id; }
+    else { const e={id:uid(), fecha:f, imp:x.sobra, ret:true}; co.dev38=(co.dev38||[]).concat([e]); v.cash=e.id; } }
+  co.retencion={comunicada:com, liquidada:f, falta:x.falta, sobra:x.sobra, faltaPagada:!!($i('v38r-p')&&$i('v38r-p').checked), v38:v};
+  v37Reset(); try{ _v22Cache=null; }catch(e){}
+  try{ v4Guardar(co,'Retención liquidada'); }catch(e){ saveAndSync(); } closeM('m-v4'); try{ v12RefrescarPagos(); }catch(e){} try{ rCtasBanc(); }catch(e){} try{ v4Gestionar(coId); }catch(e){}
+  toast('💶 Retención liquidada: '+v4E2(x.usado)+' € de facturas · '+v4E2(x.sobra)+' € devueltos'+(x.falta>0.004?' · faltan '+v4E2(x.falta)+' €':''));
+}
+function v38VerRet(coId){ const co=v4Co(coId), r=co&&co.retencion, v=r&&r.v38; if(!v) return; const c=v.movCta?v9Cta(v.movCta):null;
+  v4Modal('💶 Retención','<div style="font-size:12px;color:var(--ink3);margin-bottom:10px;">'+v4Esc(v4NombresCompletos(co))+' · '+v4Esc(v4Lugar(co))+'</div><div style="background:var(--bg);border-radius:10px;padding:8px 12px;font-size:12.5px;line-height:1.7;">Liquidada el '+v4F2(r.liquidada)+': retenido '+v4E2(v.R)+' € − facturas '+v4E2(v12R2(v.R-(r.sobra||0)))+' € = devueltos <strong>'+v4E2(r.sobra||0)+' €</strong>'+(c?' desde «'+v4Esc(c.nom||'cuenta')+'»':'')+(r.falta>0?'<br><span style="color:var(--rd);">Faltaban '+v4E2(r.falta)+' €'+(r.faltaPagada?' (ya pagados)':'')+'.</span>':'')+'</div>',
+    '<button class="btn btn-danger" onclick="v38RetDeshacer(\''+coId+'\')">Deshacer la liquidación</button>'); }
+function v38RetDeshacer(coId,sinConfirmar){
+  const co=v4Co(coId), r=co&&co.retencion, v=r&&r.v38; if(!v) return; if(!sinConfirmar&&typeof confirm==='function'&&!confirm('¿Deshacer la liquidación de la retención?')) return;
+  if(v.movId) v9Ctas().forEach(c=>{ if((c.movs||[]).some(m=>m.id===v.movId)){ c.movs=c.movs.filter(m=>m.id!==v.movId); c._upd=Date.now(); } });
+  if(v.cash) co.dev38=(co.dev38||[]).filter(x=>x.id!==v.cash);
+  (v.cub||[]).forEach(id=>{ const p=(D.pagos||[]).find(x=>x.id===id); if(!p) return; p.estado='pendiente'; p.fecha=''; ['cobTs','medio','ctaId','fianzaCo','v38Tag'].forEach(k=>delete p[k]); p._upd=Date.now(); });
+  co.retencion={comunicada:r.comunicada||'', liquidada:'', falta:0, sobra:0, faltaPagada:false}; v37Reset(); try{ _v22Cache=null; }catch(e){}
+  try{ v4Guardar(co,'Liquidación de la retención deshecha'); }catch(e){ saveAndSync(); } try{ closeM('m-v4'); }catch(e){} try{ v12RefrescarPagos(); }catch(e){} try{ rCtasBanc(); }catch(e){} try{ v4Gestionar(coId); }catch(e){}
+}
+
+// ── Ficha del contrato: botón y estado ──
+v4Gestionar=(function(prev){ return function(coId){ const r=prev.apply(this,arguments);
+  try{ const co=v4Co(coId), c=$i('drw-c'); if(!co||co.pisoEntero||!c) return r;
+    const b=[...c.querySelectorAll('button')].find(x=>x.textContent.trim()==='🔑 Entrega de llaves');
+    if(b&&!$i('v38-btn')) b.insertAdjacentHTML('afterend','<button class="btn btn-secondary btn-sm" id="v38-btn" onclick="v38Salida(\''+co.id+'\')">💶 Devolución en la salida</button>');
+    const card=c.querySelector('.card'), q=co.liq38, dep=v38Dep(co,v4Hoy()), dr=v38DevRenta(co);
+    if(card&&!$i('v38-fila')&&(q||(co.salida&&co.salida.S)||dr.tot>0)){
+      const t=q?'✓ '+v4E2(q.total)+' € el '+v4F2(q.fecha)+' (fianza '+v4E2(q.devF)+' €'+(q.devR>0?' + renta '+v4E2(q.devR)+' €':'')+')'+(dep>0.004?' · retenidos '+v4E2(dep)+' €':(co.retencion&&co.retencion.liquidada?' · retención liquidada':''))
+        :'Pendiente'+(dr.tot>0?' · renta a devolver '+v4E2(dr.tot)+' €':'');
+      card.insertAdjacentHTML('beforeend','<div id="v38-fila" style="display:flex;justify-content:space-between;gap:10px;font-size:12px;padding:3px 0;"><span style="color:var(--ink3);">Devolución en la salida</span><span style="text-align:right;">'+t+'</span></div>'); } }
+  catch(e){ console.warn('v38 ficha',e); }
+  return r; }; })(v4Gestionar);
+
+// ── Avisos: la salida no queda hecha hasta registrar la devolución ──
+v4AlertasContrato=(function(prev){ return function(co,hoy){ const out=prev.apply(this,arguments);
+  try{ if(!co||co.pisoEntero) return out; const H=co.hechos||{}, L=co.llaves&&co.llaves.L, hecho=!!co.liq38||v38Devuelto(co,'9999-12-31')>0, h0=hoy||v4Hoy();
+    (out||[]).forEach(a=>{ if(a.k==='S'||a.k==='K-ext'||a.k==='S-dev'){ a.det=String(a.det||'')+' Regístralo en la ficha del contrato: «💶 Devolución en la salida».';
+      if(a.auto&&!hecho&&L&&L>=fxAdd(h0,-30)){ a.auto=false; a.hecho=!!H[a.k]; } } }); }
+  catch(e){ console.warn('v38 avisos',e); }
+  return out; }; })(v4AlertasContrato);
+
+// ── Pagos: textos de la tarjeta ──
+v12TxtLinea=(function(prev){ return function(u,l,M){ let t=prev.apply(this,arguments);
+  try{ const p=l&&l.rec; if(p&&v38EsDevRenta(p)) t='Devolución de la renta '+v38TxtDias({mes:p.mes, desde:p.dev38.desde, hasta:p.dev38.hasta});
+    else if(p&&u&&u.co&&v12EsAlq(p)&&p.con==='Alquiler'&&v12Pag(p)&&(+p.imp||0)>v12R2(v4RentaMes(u.co,M)||0)+0.004&&v4FinCobro(u.co)&&v4FinCobro(u.co).slice(0,7)<=M) t='Renta de '+v4MesNom(M)+' (pagado el mes entero)'; }
+  catch(e){}
+  return t; }; })(v12TxtLinea);
+v12HtmlUnidad=(function(prev){ return function(u,M,hoy){ let h=prev.apply(this,arguments);
+  try{ if(!u||!u.co) return h;
+    u.L.filter(l=>l.rec&&v38EsDevRenta(l.rec)&&l.pag).forEach(l=>{ const a=v4Esc(v12TxtLinea(u,l,M))+' <span style="color:var(--ink3);">· cobrado el '; h=h.split(a).join(v4Esc(v12TxtLinea(u,l,M))+' <span style="color:var(--ink3);">· devuelto el '); });
+    const dr=v38DevRenta(u.co).ls.find(x=>x.mes===M);
+    if(dr) h=h.replace(/<\/div>$/,'<div style="font-size:11px;color:#b45309;margin-top:6px;line-height:1.45;">↩️ A devolver en la entrega de llaves: '+v4E2(dr.dev)+'&nbsp;€ de renta ('+v38TxtDias(dr)+'). «💶 Devolución en la salida» en la ficha del contrato.</div></div>'); }
+  catch(e){ console.warn('v38 tarjeta',e); }
+  return h; }; })(v12HtmlUnidad);
+
+// ── Movimiento manual «Devolución de fianza y garantía»: texto correcto ──
+if(typeof v9MovToggle==='function') v9MovToggle=(function(prev){ return function(){ const r=prev.apply(this,arguments);
+  try{ const t=gi('mv9-tipo'); if(t==='devfianza'){ const b=[...document.querySelectorAll('#m-v4-c div')].find(d=>/^Sale de la cuenta lo que devuelves/.test(d.textContent||'')); if(b) b.textContent='Sale de la cuenta lo que devuelves. La fianza y la garantía de ese contrato dejan de contar como dinero de los inquilinos por ese importe (lo retenido sigue contando hasta liquidar la retención). Para la salida completa usa «💶 Devolución en la salida» en la ficha del contrato.'; } }catch(e){}
+  return r; }; })(v9MovToggle);
+
+// ── Lo registrado en la salida se deshace desde «💶 Devolución en la salida» (o «💶 Retención»), no línea a línea ──
+function v38EsDeSalida(p){ return !!(p&&(p.dev38||p.v38Tag)); }
+function v38Bloqueo(p){ const coId=(p.dev38&&p.dev38.coId)||p.fianzaCo; toast('Esto es parte de la devolución en la salida: deshazla desde la ficha del contrato («💶 '+(p.v38Tag==='ret'?'Retención':'Devolución en la salida')+'»)',false);
+  try{ if(p.v38Tag==='ret') v4Retencion(coId); else v38Salida(coId); }catch(e){} }
+v12Deshacer=(function(prev){ return function(key,M,sinConfirmar){
+  try{ const u=v12UnidadMes(key,M), co=u&&u.co; if(co){ const ids=v38Ids(co); const p=(D.pagos||[]).find(x=>v38EsDeSalida(x)&&v12Pag(x)&&(x.coId===co.id||x.fianzaCo===co.id||ids.includes(String(x.inqId)))&&(x.mes===M||x.cicloMes===M)); if(p){ v38Bloqueo(p); return; } } }catch(e){}
+  return prev.apply(this,arguments); }; })(v12Deshacer);
+v12DeshacerRec=(function(prev){ return function(id){ const p=(D.pagos||[]).find(x=>x.id==id); if(v38EsDeSalida(p)&&v12Pag(p)){ v38Bloqueo(p); return; } return prev.apply(this,arguments); }; })(v12DeshacerRec);
+v12BorrarRec=(function(prev){ return function(id){ const p=(D.pagos||[]).find(x=>x.id==id); if(v38EsDeSalida(p)&&v12Pag(p)){ v38Bloqueo(p); return; } return prev.apply(this,arguments); }; })(v12BorrarRec);
+newPago=(function(prev){ return function(id){ const p=id?(D.pagos||[]).find(x=>x.id==id):null; if(v38EsDeSalida(p)&&v12Pag(p)){ v38Bloqueo(p); return; } return prev.apply(this,arguments); }; })(newPago);
 
 </script>
 </body>
