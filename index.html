@@ -20997,7 +20997,7 @@ async function v26Copias(){
 // ── Descargar una copia completa (las dos partes) a tu dispositivo ──
 function v26DescargarCopia(){
   const leer=k=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } };
-  const o={app:'RentaControl · Gentaury', version:'4.38', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
+  const o={app:'RentaControl · Gentaury', version:'4.40', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
   const blob=new Blob([JSON.stringify(o)],{type:'application/json'}), a=document.createElement('a'), d=new Date();
   a.href=URL.createObjectURL(blob); a.download='rentacontrol_copia_completa_'+d.v12Dia()+'_'+v26Hhmm(d).replace(':','')+'.json'; document.body.appendChild(a); a.click();
   setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(e){} },2000);
@@ -23442,6 +23442,167 @@ v12Deshacer=(function(prev){ return function(key,M,sinConfirmar){
 v12DeshacerRec=(function(prev){ return function(id){ const p=(D.pagos||[]).find(x=>x.id==id); if(v38EsDeSalida(p)&&v12Pag(p)){ v38Bloqueo(p); return; } return prev.apply(this,arguments); }; })(v12DeshacerRec);
 v12BorrarRec=(function(prev){ return function(id){ const p=(D.pagos||[]).find(x=>x.id==id); if(v38EsDeSalida(p)&&v12Pag(p)){ v38Bloqueo(p); return; } return prev.apply(this,arguments); }; })(v12BorrarRec);
 newPago=(function(prev){ return function(id){ const p=id?(D.pagos||[]).find(x=>x.id==id):null; if(v38EsDeSalida(p)&&v12Pag(p)){ v38Bloqueo(p); return; } return prev.apply(this,arguments); }; })(newPago);
+
+// ══ v4.39 · Cambio de habitación dentro del mismo piso ══
+// · Vivienda habitual: «🔁 Cambio de habitación» en la ficha. Es una novación modificativa por anexo (arts. 1.203 y 1.204 CC; en
+//   VH-20261114, cláusula «Posibilidad de anexo al contrato»): el contrato sigue siendo el mismo (fechas, prórrogas, renta,
+//   fianza, Pagos). Se pueden encadenar varios cambios y se pueden deshacer.
+// · Temporal: sigue por «🔁 Prórroga o anexo» (cuenta como el único cambio del art. 9 bis LAU); ahora comprueba también que la
+//   habitación nueva esté libre y quepan las personas.
+// · Historial con fecha: hasta el día anterior al cambio la persona estaba en la habitación de antes y desde ese día en la nueva
+//   (ocupación de habitaciones, comprobaciones de reservas, visitas y contratos nuevos en esas fechas).
+// · El anuncio abierto de la habitación nueva se retira (no cuenta en las medias de días hasta alquilar).
+function v39Cambios(co){ const out=[];
+  (co&&co.cambiosHab||[]).forEach(x=>{ if(x&&x.fecha&&x.a) out.push({fecha:x.fecha, de:String(x.de||''), a:String(x.a), src:'hab', x}); });
+  (co&&co.cambios||[]).forEach(x=>{ if(x&&(x.tipo==='cambio_hab'||x.tipo==='combinado')&&x.fecha&&x.habNueva) out.push({fecha:x.fecha, de:String(x.habAnterior||''), a:String(x.habNueva), src:'anexo', x}); });
+  return out.sort((a,b)=>a.fecha.localeCompare(b.fecha)); }
+// Habitación en una fecha (el día del cambio ya es la nueva)
+function v39HabEn(co,iso){ const cs=v39Cambios(co); if(!cs.length||!iso) return String(v4Hab(co)); let h=cs[0].de||String(v4Hab(co)); cs.forEach(x=>{ if(x.fecha<=iso) h=x.a; }); return h; }
+v4OcupHab=function(propId,hab,iso){ return (D.conts||[]).filter(c=>c.propId==propId&&((String(v39HabEn(c,iso))===String(hab)&&v4Presente(c,iso))||(c.pisoEntero&&v14Vig(c,iso)))); };
+v4OcupPiso=function(propId,iso,excluirHab){ return (D.conts||[]).filter(c=>c.propId==propId&&(excluirHab==null||excluirHab===''||String(v39HabEn(c,iso))!==String(excluirHab))&&v4Presente(c,iso)); };
+
+// ¿Puede pasar a esa habitación en esa fecha?
+function v39Validar(co,a,f){
+  const err=[], av=[], p=v4Prop(co), n=parseInt(p&&p.habs)||0, de=String(v39HabEn(co,f||v4Hoy())), F=v4F(co);
+  if(!a) err.push('Elige la habitación nueva.'); else {
+    const h=parseInt(a); if(!(String(h)===String(a).trim()&&h>=1&&(!n||h<=n))) err.push('La habitación «'+a+'» no existe en '+(p?p.nom:'el piso')+(n?' (tiene '+n+')':'')+'.');
+    if(String(a)===de) err.push('Ya está en la habitación '+a+'.'); }
+  if(!f) err.push('Indica la fecha del cambio.'); else {
+    if(F&&f<F) err.push('La fecha no puede ser anterior a la firma ('+v4F2(F)+').');
+    if(f>v4Hoy()) err.push('Regístralo el día en que se cambia (la fecha no puede ser futura).');
+    const fin=v4FinCobro(co)||v4E(co); if(fin&&f>fin) err.push('El contrato termina el '+v4F2(fin)+'.');
+    if((co.llaves&&co.llaves.L)) err.push('Ya entregó las llaves el '+v4F2(co.llaves.L)+'.');
+    const ult=v39Cambios(co).slice(-1)[0]; if(ult&&f<ult.fecha) err.push('Ya hay un cambio posterior ('+v4F2(ult.fecha)+').'); }
+  if(a&&f&&!err.length){
+    const occ=v4OcupHab(co.propId,a,f).filter(c=>c.id!==co.id); if(occ.length) err.push('El '+v4F2(f)+' la habitación '+a+' está ocupada por '+v4Nombres(occ[0])+(occ[0].pisoEntero?' (piso entero)':'')+'.');
+    const sig=(D.conts||[]).filter(c=>c.id!==co.id&&c.propId==co.propId&&!c.pisoEntero&&String(v4Hab(c))===String(a)&&v4F(c)&&v4F(c)>f&&v7Gest(c)).sort((x,y)=>v4F(x).localeCompare(v4F(y)))[0];
+    if(sig) err.push('La habitación '+a+' tiene un contrato que empieza el '+v4F2(v4F(sig))+' ('+v4Nombres(sig)+').');
+    (D.reservas||[]).forEach(r=>{ if(r&&v4ResActiva(r)&&r.propId==co.propId&&String(r.hab)===String(a)&&!r.datosSuprimidos) err.push('La habitación '+a+' está reservada'+(r.P?' para el '+v4F2(r.P):'')+' ('+v4NomResCorto(r)+'): termina antes esa reserva.'); });
+    const nP=v4NumPersonas(co,f), cap=v5CapHab(co.propId,a); if(nP>cap.cap) err.push('La habitación '+a+' admite '+cap.cap+' persona'+(cap.cap>1?'s':'')+' y en el contrato hay '+nP+'.'); else if(!cap.explicita) av.push('Anota en Habitaciones la capacidad de la habitación '+a+' (se ha supuesto '+cap.cap+').'); }
+  return {err, av, de};
+}
+function v39TxtHab(co,h,f){ const occ=v4OcupHab(co.propId,h,f).filter(c=>c.id!==co.id); if(occ.length) return 'ocupada ('+v4Nombres(occ[0])+')';
+  if((D.reservas||[]).some(r=>r&&v4ResActiva(r)&&r.propId==co.propId&&String(r.hab)===String(h))) return 'reservada'; return 'libre'; }
+
+// ── «🔁 Cambio de habitación» (vivienda habitual) ──
+function v39CambioHab(coId){
+  const co=v4Co(coId); if(!co) return; if(!v7EsHab(co)){ v4Cambio(coId); return; }
+  const p=v4Prop(co), n=parseInt(p&&p.habs)||0, hoy=v4Hoy(), de=String(v4Hab(co)), opts=[];
+  for(let h=1;h<=n;h++){ if(String(h)===de) continue; opts.push('<option value="'+h+'">Habitación '+h+' · '+v39TxtHab(co,String(h),hoy)+'</option>'); }
+  const hist=v39Cambios(co);
+  v4Modal('🔁 Cambio de habitación','<div style="font-size:12px;color:var(--ink3);margin-bottom:10px;">'+v4Esc(v4NombresCompletos(co))+' · '+v4Esc(p?p.nom:'')+' · ahora en la <strong>habitación '+v4Esc(de)+'</strong></div>'
+    +'<div class="alert alert-b" style="font-size:11.5px;line-height:1.55;margin-bottom:10px;">Es un anexo al mismo contrato (novación modificativa): se mantienen la fecha de firma, las anualidades y prórrogas, la renta ('+v4E2(v4RentaDia(co,hoy)||co.r)+' €), la fianza, la cuenta de cobro y los pagos. En vivienda habitual no cuenta como «contrato seguido» ni tiene límite de cambios.</div>'
+    +'<div class="fg"><div class="fgrp"><label>Habitación nueva</label><select id="v39-a" onchange="v39Pintar(\''+coId+'\')"><option value="">—</option>'+opts.join('')+'</select></div>'
+    +'<div class="fgrp"><label>Fecha del cambio (primer día en la nueva)</label><input type="date" id="v39-f" value="'+hoy+'" max="'+hoy+'" min="'+(v4F(co)||'')+'" oninput="v39Pintar(\''+coId+'\')"></div>'
+    +'<div class="fgrp fgf"><label>Notas (anexo, inventario, fotos…)</label><input id="v39-n" placeholder="Anexo firmado por duplicado; inventario según foto"></div></div>'
+    +(hist.length?'<div style="font-size:11.5px;color:var(--ink2);margin-top:8px;">Cambios anteriores: '+hist.map(x=>'H'+v4Esc(x.de)+' → H'+v4Esc(x.a)+' el '+v4F2(x.fecha)).join(' · ')+'</div>':'')
+    +'<div id="v39-msg" style="margin-top:8px;"></div>',
+    '<button class="btn btn-primary" id="v39-ok" onclick="v39Guardar(\''+coId+'\')">Registrar el cambio</button>');
+  const ft=document.querySelector('#m-v4 .modal-footer'); if(ft){ ft.style.flexWrap='wrap'; ft.style.rowGap='8px'; }
+  v39Pintar(coId);
+}
+function v39Pintar(coId){ const co=v4Co(coId), b=$i('v39-msg'); if(!co||!b) return; const a=gi('v39-a'), f=gi('v39-f'); if(!a){ b.innerHTML=''; return; }
+  const v=v39Validar(co,a,f);
+  b.innerHTML=v.err.length?'<div class="alert alert-r" style="font-size:11.5px;line-height:1.5;">'+v.err.map(v4Esc).join('<br>')+'</div>'
+    :'<div class="alert alert-g" style="font-size:11.5px;line-height:1.5;">✓ Hasta el '+v4F2(fxAdd(f,-1))+' en la habitación '+v4Esc(v.de)+'; desde el '+v4F2(f)+' en la '+v4Esc(a)+'. La habitación '+v4Esc(v.de)+' queda libre.'+(v.av.length?'<br>'+v.av.map(v4Esc).join('<br>'):'')+'</div>'; }
+function v39Guardar(coId){
+  const co=v4Co(coId); if(!co) return; const a=gi('v39-a'), f=gi('v39-f'), v=v39Validar(co,a,f); if(v.err.length){ v39Pintar(coId); toast('Revisa lo que está en rojo',false); return; }
+  const x={fecha:f, de:v.de, a:String(a), nota:gi('v39-n')||'', ts:Date.now(), anuncios:[]};
+  // El anuncio abierto de la habitación nueva se retira: ya no está disponible (no cuenta en las medias)
+  const p=v4Prop(co); (p&&p.publis||[]).forEach(c=>{ if(c&&String(c.hab)===String(a)&&!c.retirada&&!c.alq&&!v9PubAlq(p,c)){ c.retirada=true; c.retiradaFecha=f; c.retiradaMotivo='Cambio de habitación de '+v4Nombres(co); x.anuncios.push(c.id||c.pub); } });
+  co.cambiosHab=(co.cambiosHab||[]).concat([x]); co.hab=String(a);
+  v4Guardar(co,'🔁 '+v4Nombres(co)+': de la habitación '+v.de+' a la '+a+' desde el '+v4F2(f)+(x.anuncios.length?' · anuncio de la H'+a+' retirado':''));
+  closeM('m-v4'); try{ v4Gestionar(coId); }catch(e){} v39Refrescar();
+}
+function v39Deshacer(coId){
+  const co=v4Co(coId); if(!co||!(co.cambiosHab||[]).length) return; const x=co.cambiosHab[co.cambiosHab.length-1];
+  if(typeof confirm==='function'&&!confirm('¿Deshacer el cambio de la habitación '+x.de+' a la '+x.a+' del '+v4F2(x.fecha)+'? Vuelve a la habitación '+x.de+'.')) return;
+  const occ=v4OcupHab(co.propId,x.de,v4Hoy()).filter(c=>c.id!==co.id); if(occ.length){ toast('La habitación '+x.de+' ya está ocupada por '+v4Nombres(occ[0])+': no se puede volver',false); return; }
+  const p=v4Prop(co); (p&&p.publis||[]).forEach(c=>{ if(c&&(x.anuncios||[]).includes(c.id||c.pub)&&c.retiradaMotivo){ delete c.retirada; delete c.retiradaMotivo; delete c.retiradaFecha; } });
+  co.cambiosHab=co.cambiosHab.slice(0,-1); co.hab=String(x.de);
+  v4Guardar(co,'Cambio de habitación deshecho: vuelve a la '+x.de); try{ v4Gestionar(coId); }catch(e){} v39Refrescar();
+}
+
+// ── Temporal: el anexo de cambio de habitación comprueba la habitación nueva ──
+v4GuardarCambio=(function(prev){ return function(coId){
+  const t=gi('v4x-t'); if(t==='cambio_hab'||t==='combinado'){ const co=v4Co(coId), a=gi('v4x-h'), f=gi('v4x-f'); if(co&&a&&f){ const v=v39Validar(co,String(a),f); const e=v.err.filter(s=>!/fecha no puede ser futura/.test(s)); if(e.length){ v4Msg('v4x-msg',e.map(v4Esc).join('<br>'),'r'); return; } } }
+  return prev.apply(this,arguments); }; })(v4GuardarCambio);
+
+// ── Ficha: botón e historial (vivienda habitual) ──
+v4Gestionar=(function(prev){ return function(coId){ const r=prev.apply(this,arguments);
+  try{ const co=v4Co(coId), c=$i('drw-c'); if(!co||co.pisoEntero||!c||!v7EsHab(co)) return r;
+    const b=[...c.querySelectorAll('button')].find(x=>x.textContent.trim()==='🏁 Terminación por el arrendador');
+    if(b&&!$i('v39-btn')) b.insertAdjacentHTML('afterend','<button class="btn btn-secondary btn-sm" id="v39-btn" onclick="v39CambioHab(\''+co.id+'\')">🔁 Cambio de habitación</button>');
+    const hist=v39Cambios(co);
+    if(hist.length&&b&&!$i('v39-fila')){ const card=b.parentElement&&b.parentElement.previousElementSibling;
+      const t=hist.map(x=>'H'+v4Esc(x.de)+' → H'+v4Esc(x.a)+' el '+v4F2(x.fecha)).join('<br>')+((co.cambiosHab||[]).length?' <button class="btn btn-ghost btn-xs" onclick="v39Deshacer(\''+co.id+'\')">Deshacer el último</button>':'');
+      if(card&&card.classList.contains('card')) card.insertAdjacentHTML('beforeend','<div id="v39-fila" style="display:flex;justify-content:space-between;gap:10px;font-size:12px;padding:3px 0;"><span style="color:var(--ink3);">Cambios de habitación</span><span style="text-align:right;">'+t+'</span></div>'); } }
+  catch(e){ console.warn('v39 ficha',e); }
+  return r; }; })(v4Gestionar);
+
+function v39Refrescar(){ try{ const s=document.querySelector('.sec.on'); if(s){ const r=RENDERS[s.id.replace('sec-','')]; if(r) r(); } }catch(e){ console.warn('v39 refrescar',e); } }
+
+// ══ v4.40 · El PDF del anexo firmado (cambio de habitación, prórroga o anexo de temporales) ══
+// · Al registrar el cambio de habitación (o la prórroga/anexo de un temporal) se puede adjuntar el anexo firmado, escaneado o en
+//   foto. Se sube a tu Google Drive (como el resto de adjuntos) y en la app solo queda la referencia.
+// · Si el cambio ya estaba registrado: «📎 Adjuntar el anexo» en la ficha del contrato. Después, «📄 Anexo» lo abre y «✏️» lo cambia.
+function v40Zona(pfx,x){ const hay=!!(x&&x.pdfData);
+  return '<div class="fgrp fgf"><label>Anexo firmado (PDF o foto)</label><div class="pdf-upload-zone'+(hay?' has-file':'')+'" id="'+pfx+'-zone" onclick="document.getElementById(\''+pfx+'\').click()"><input type="file" id="'+pfx+'" accept=".pdf,image/*" style="display:none;" onchange="handlePdfUpload(\''+pfx+'\',\''+pfx+'-zone\',\''+pfx+'-data\')"><input type="hidden" id="'+pfx+'-data"><input type="hidden" id="'+pfx+'-name"><span class="pdf-upload-label">📎 '+(hay?'Adjunto: '+v4Esc(x.pdfName||'anexo.pdf')+' (pulsa para cambiarlo)':'Adjuntar el anexo firmado (escaneado o foto)')+'</span></div></div>'; }
+// {ok, d, n}: ok=false si se eligió un archivo que aún se está subiendo (o no se pudo subir)
+function v40Leer(pfx){ const d=gi(pfx+'-data'), n=gi(pfx+'-name'), inp=$i(pfx), elegido=!!(inp&&inp.files&&inp.files.length);
+  if(d&&/^(drive:|data:)/.test(d)) return {ok:true, d, n:n||'anexo.pdf'}; if(elegido) return {ok:false}; return {ok:true, d:''}; }
+function v40AvisoSubiendo(){ toast('El anexo aún se está subiendo (o no se pudo subir): espera un momento o vuelve a elegirlo',false); }
+function v40Btns(coId,src,i,x){ const n=v4Esc(String((x&&x.pdfName)||'anexo.pdf')).replace(/'/g,'');
+  return x&&x.pdfData?' <button class="btn btn-ghost btn-xs" onclick="openPdf(\''+x.pdfData+'\',\''+n+'\')">📄 Anexo</button><button class="btn btn-ghost btn-xs" title="Cambiar o quitar el PDF del anexo" onclick="v40Adjuntar(\''+coId+'\',\''+src+'\','+i+')">✏️</button>'
+    :' <button class="btn btn-ghost btn-xs" onclick="v40Adjuntar(\''+coId+'\',\''+src+'\','+i+')">📎 Adjuntar el anexo</button>'; }
+function v40Ref(co,src,i){ return src==='hab'?(co.cambiosHab||[])[i]:(co.cambios||[])[i]; }
+
+// ── Cambio de habitación (vivienda habitual): zona para el PDF en la ventana ──
+v39CambioHab=(function(prev){ return function(coId){ const r=prev.apply(this,arguments);
+  try{ const m=$i('v39-msg'); if(m&&!$i('v40-c')){ m.insertAdjacentHTML('beforebegin','<div class="fg" style="margin-top:4px;">'+v40Zona('v40-c',null)+'</div>'); } }catch(e){ console.warn('v40',e); }
+  return r; }; })(v39CambioHab);
+v39Guardar=(function(prev){ return function(coId){
+  const co=v4Co(coId); const pdf=$i('v40-c')?v40Leer('v40-c'):{ok:true, d:''}; if(!pdf.ok){ v40AvisoSubiendo(); return; }
+  const n0=(co&&co.cambiosHab||[]).length; const r=prev.apply(this,arguments);
+  try{ const c=v4Co(coId); if(pdf.d&&c&&(c.cambiosHab||[]).length>n0){ const x=c.cambiosHab[c.cambiosHab.length-1]; x.pdfData=pdf.d; x.pdfName=pdf.n; c._upd=Date.now(); saveAndSync(); try{ v4Gestionar(coId); }catch(e){} } }catch(e){ console.warn('v40',e); }
+  return r; }; })(v39Guardar);
+
+// ── Prórroga o anexo (temporales): zona para el PDF ──
+v4Cambio=(function(prev){ return function(coId){ const r=prev.apply(this,arguments);
+  try{ const m=$i('v4x-msg'); if(m&&$i('v4x-t')&&!$i('v40-x')) m.insertAdjacentHTML('beforebegin','<div class="fg" style="margin-top:4px;">'+v40Zona('v40-x',null).replace('Anexo firmado (PDF o foto)','Prórroga o anexo firmado (PDF o foto)')+'</div>'); }catch(e){ console.warn('v40',e); }
+  return r; }; })(v4Cambio);
+v4GuardarCambio=(function(prev){ return function(coId){
+  const pdf=$i('v40-x')?v40Leer('v40-x'):{ok:true, d:''}; if(!pdf.ok){ v40AvisoSubiendo(); return; }
+  const co=v4Co(coId), n0=(co&&co.cambios||[]).length; const r=prev.apply(this,arguments);
+  try{ const c=v4Co(coId); if(pdf.d&&c&&(c.cambios||[]).length>n0){ const x=c.cambios[0]; x.pdfData=pdf.d; x.pdfName=pdf.n; c._upd=Date.now(); saveAndSync(); } }catch(e){ console.warn('v40',e); }
+  return r; }; })(v4GuardarCambio);
+
+// ── Adjuntar (o cambiar/quitar) el PDF de un cambio ya registrado ──
+function v40Adjuntar(coId,src,i){
+  const co=v4Co(coId), x=co&&v40Ref(co,src,i); if(!x) return;
+  const que=src==='hab'?'Cambio de la habitación '+v4Esc(x.de)+' a la '+v4Esc(x.a)+' del '+v4F2(x.fecha):v4Esc(V4_CAMBIO_TXT[x.tipo]||'Anexo')+' del '+v4F2(x.fecha);
+  v4Modal('📎 Anexo firmado','<div style="font-size:12px;color:var(--ink3);margin-bottom:10px;">'+v4Esc(v4NombresCompletos(co))+' · '+v4Esc(v4Lugar(co))+'<br>'+que+'</div><div class="fg">'+v40Zona('v40-a',x)+'</div>'
+    +'<div style="font-size:11px;color:var(--ink3);margin-top:6px;line-height:1.5;">Se guarda en tu Google Drive, en la carpeta de la app, como el resto de adjuntos.</div>',
+    (x.pdfData?'<button class="btn btn-ghost" onclick="v40Quitar(\''+coId+'\',\''+src+'\','+i+')">Quitar el PDF</button>':'')+'<button class="btn btn-primary" onclick="v40GuardarAdj(\''+coId+'\',\''+src+'\','+i+')">Guardar</button>');
+  const ft=document.querySelector('#m-v4 .modal-footer'); if(ft){ ft.style.flexWrap='wrap'; ft.style.rowGap='8px'; }
+}
+function v40GuardarAdj(coId,src,i){ const co=v4Co(coId), x=co&&v40Ref(co,src,i); if(!x) return; const pdf=v40Leer('v40-a'); if(!pdf.ok){ v40AvisoSubiendo(); return; }
+  if(!pdf.d){ toast(x.pdfData?'No has elegido otro archivo: se queda el que había':'Elige el PDF o la foto del anexo firmado',false); return; }
+  x.pdfData=pdf.d; x.pdfName=pdf.n; v4Guardar(co,'📄 Anexo adjuntado'); closeM('m-v4'); try{ v4Gestionar(coId); }catch(e){} }
+function v40Quitar(coId,src,i){ const co=v4Co(coId), x=co&&v40Ref(co,src,i); if(!x) return; if(typeof confirm==='function'&&!confirm('¿Quitar el PDF del anexo de la app? (El archivo sigue en tu Drive.)')) return;
+  delete x.pdfData; delete x.pdfName; v4Guardar(co,'PDF del anexo quitado'); closeM('m-v4'); try{ v4Gestionar(coId); }catch(e){} }
+
+// ── Ficha: botones del anexo en el historial ──
+v4Gestionar=(function(prev){ return function(coId){ const r=prev.apply(this,arguments);
+  try{ const co=v4Co(coId), c=$i('drw-c'); if(!co||co.pisoEntero||!c) return r;
+    // Vivienda habitual: fila «Cambios de habitación»
+    const f=$i('v39-fila'); if(f&&(co.cambiosHab||[]).length){ const val=f.children[1];
+      if(val) val.innerHTML=(co.cambiosHab||[]).map((x,i)=>'<div>H'+v4Esc(x.de)+' → H'+v4Esc(x.a)+' el '+v4F2(x.fecha)+v40Btns(co.id,'hab',i,x)+'</div>').join('')+'<button class="btn btn-ghost btn-xs" style="margin-top:3px;" onclick="v39Deshacer(\''+co.id+'\')">Deshacer el último</button>'; }
+    // Temporales: fila «Prórroga o anexo»
+    if((co.cambios||[]).length){ const sp=[...c.querySelectorAll('.card span')].find(s=>s.textContent.trim()==='Prórroga o anexo'), val=sp&&sp.nextElementSibling;
+      if(val&&!val.querySelector('.v40-b')) val.insertAdjacentHTML('beforeend','<span class="v40-b">'+v40Btns(co.id,'anexo',0,co.cambios[0])+'</span>'); } }
+  catch(e){ console.warn('v40 ficha',e); }
+  return r; }; })(v4Gestionar);
 
 </script>
 </body>
