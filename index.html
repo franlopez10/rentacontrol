@@ -20997,7 +20997,7 @@ async function v26Copias(){
 // ── Descargar una copia completa (las dos partes) a tu dispositivo ──
 function v26DescargarCopia(){
   const leer=k=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } };
-  const o={app:'RentaControl · Gentaury', version:'4.40', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
+  const o={app:'RentaControl · Gentaury', version:'4.41', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
   const blob=new Blob([JSON.stringify(o)],{type:'application/json'}), a=document.createElement('a'), d=new Date();
   a.href=URL.createObjectURL(blob); a.download='rentacontrol_copia_completa_'+d.v12Dia()+'_'+v26Hhmm(d).replace(':','')+'.json'; document.body.appendChild(a); a.click();
   setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(e){} },2000);
@@ -23603,6 +23603,297 @@ v4Gestionar=(function(prev){ return function(coId){ const r=prev.apply(this,argu
       if(val&&!val.querySelector('.v40-b')) val.insertAdjacentHTML('beforeend','<span class="v40-b">'+v40Btns(co.id,'anexo',0,co.cambios[0])+'</span>'); } }
   catch(e){ console.warn('v40 ficha',e); }
   return r; }; })(v4Gestionar);
+
+// ══ v4.41 · EBITDA en el Dashboard y cuenta de resultados por piso y por concepto ══
+// Definiciones (las mismas en todo el Dashboard, el desglose y la ficha de cada piso; con el periodo Mensual / Anual / Todo y el
+// filtro de propietario y piso):
+// · FACTURADO (ingresos) = rentas + otros cobros del periodo, en el mes al que corresponden. No cuentan las fianzas ni garantías
+//   (depósitos que se devuelven), ni el ITP que se adelanta al inquilino, ni lo que pagan los inquilinos de los suministros: eso
+//   devuelve facturas y resta en «Suministros».
+// · GASTOS DE EXPLOTACIÓN = lo que cuesta tener el piso alquilado: suministros (solo tu parte: facturas − lo que pagan los
+//   inquilinos), comunidad, IBI y tasas, seguros, mantenimiento y reparaciones, limpieza, gestoría y anuncios, ITP no devuelto, otros.
+// · EBITDA = facturado − gastos de explotación: lo que generan los pisos antes de intereses, impuestos (IRPF) y amortizaciones.
+//   No depende de cómo se financió el piso: sirve para comparar pisos entre sí.
+// · BENEFICIO (antes del IRPF) = EBITDA − intereses de la hipoteca = lo que queda en el bolsillo + el capital de hipoteca que
+//   amortizas (tu deuda baja: es patrimonio que ganas) + lo invertido en los pisos + lo adelantado sin cobrar.
+// · EN EL BOLSILLO = beneficio − capital de la hipoteca − inversiones − adelantos = todo lo cobrado − todo lo pagado.
+// · No se resta la amortización fiscal del inmueble y los muebles (art. 23.1.b LIRPF): no es dinero que salga; reduce el IRPF
+//   y se calcula en Fiscal.
+
+(function(){ const css=document.createElement('style'); css.id='v41-css'; css.textContent=`
+.v41-res{grid-column:1/-1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;}
+@media(max-width:1180px){.v41-res{grid-template-columns:repeat(6,minmax(0,1fr));}.v41-res>.cartera-box{grid-column:span 2;}.v41-res>.cartera-box:nth-child(n+4){grid-column:span 3;}}
+@media(max-width:820px){.v41-res{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}.v41-res>.cartera-box,.v41-res>.cartera-box:nth-child(n+4){grid-column:auto;}.v41-res>.cartera-box:last-child{grid-column:1/-1;}}
+.v41-res .cartera-box .cb-sub{white-space:normal;line-height:1.35;}
+.v41-res .cartera-box .cb-lbl{white-space:normal;line-height:1.3;}
+.v41-ebitda{box-shadow:inset 0 0 0 1.5px rgba(98,80,214,.35);}
+.v41-blk{margin-top:16px;}
+.v41-hd{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap;margin:0 0 8px;}
+.v41-tt{font:600 10px 'DM Mono',monospace;text-transform:uppercase;letter-spacing:1.2px;color:var(--ink3);}
+.v41-seg{display:inline-flex;background:var(--bg2,rgba(0,0,0,.05));border-radius:8px;padding:3px;gap:2px;}
+.v41-seg button{border:0;padding:5px 12px;border-radius:6px;font:600 12px 'DM Sans',sans-serif;cursor:pointer;background:transparent;color:var(--ink2);}
+.v41-seg button[aria-pressed="true"]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12);}
+.v41-t{width:100%;border-collapse:collapse;font-size:12px;}
+.v41-t th{font:600 9px 'DM Mono',monospace;text-transform:uppercase;letter-spacing:.8px;color:var(--ink3);text-align:right;padding:7px 8px;border-bottom:1.5px solid var(--line2);white-space:nowrap;}
+.v41-t th:first-child,.v41-t td:first-child{text-align:left;}
+.v41-t td{padding:8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-family:'DM Mono',monospace;font-size:12px;}
+.v41-t td:first-child{font-family:'DM Sans',sans-serif;font-weight:600;}
+.v41-t tr.v41-cl{cursor:pointer;} .v41-t tr.v41-cl:hover td{background:var(--bg);}
+.v41-t tr.v41-tot td{font-weight:700;border-top:1.5px solid var(--line2);background:var(--bg);}
+.v41-t tr.v41-sub td{font-weight:700;background:var(--bg);} .v41-t tr.v41-sec td{font:600 9px 'DM Mono',monospace;text-transform:uppercase;letter-spacing:1px;color:var(--ink3);padding-top:12px;border-bottom:none;}
+.v41-t tr.v41-d td:first-child{font-weight:400;padding-left:20px;color:var(--ink2);}
+.v41-t tr.v41-eb td{color:#5b45c9;font-weight:700;background:rgba(98,80,214,.07);}
+.v41-mx{overflow-x:auto;-webkit-overflow-scrolling:touch;} .v41-mx .v41-t td:first-child,.v41-mx .v41-t th:first-child{position:sticky;left:0;background:var(--card);z-index:1;}
+.v41-mx .v41-t tr.v41-sub td:first-child,.v41-mx .v41-t tr.v41-tot td:first-child{background:var(--bg);} .v41-mx .v41-t tr.v41-eb td:first-child{background:#efecfb;}
+.v41-bar{display:inline-block;height:6px;border-radius:3px;vertical-align:middle;margin-right:6px;}
+.v41-cards{display:none;flex-direction:column;gap:8px;}
+.v41-card{background:var(--bg);border-radius:10px;padding:10px 12px;cursor:pointer;}
+.v41-card .v41-cn{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-weight:700;font-size:13px;margin-bottom:6px;}
+.v41-card .v41-kv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 10px;}
+.v41-kv div{min-width:0;} .v41-kv span{display:block;font:600 8.5px 'DM Mono',monospace;text-transform:uppercase;letter-spacing:.8px;color:var(--ink3);}
+.v41-kv b{font:700 13px 'DM Mono',monospace;white-space:nowrap;}
+@media(max-width:700px){.v41-tabp{display:none;}.v41-cards{display:flex;}}
+.v41-chips{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:12px;}
+@media(max-width:700px){.v41-chips{grid-template-columns:repeat(2,minmax(0,1fr));}.v41-chips>div:last-child{grid-column:1/-1;}}
+.v41-chips>div{background:var(--bg);border-radius:10px;padding:9px 11px;min-width:0;}
+.v41-chips span{display:block;font:600 8.5px 'DM Mono',monospace;text-transform:uppercase;letter-spacing:.8px;color:var(--ink3);margin-bottom:3px;}
+.v41-chips b{display:block;font:800 17px 'Syne',sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.v41-chips small{display:block;font-size:10px;color:var(--ink3);margin-top:2px;white-space:normal;line-height:1.3;}
+.v41-h{font:600 10px 'DM Mono',monospace;text-transform:uppercase;letter-spacing:1.2px;color:var(--ink3);margin:16px 0 6px;}
+.v41-cb{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;align-items:center;font-size:12px;}
+.v41-cb .v41-bt{grid-column:1/-1;height:7px;border-radius:4px;background:var(--line);overflow:hidden;margin-bottom:7px;}
+.v41-cb .v41-bt i{display:block;height:100%;border-radius:4px;}
+.v41-nota{font-size:10.5px;color:var(--ink3);line-height:1.55;margin-top:8px;}
+.v41-wr{white-space:normal!important;}
+@media(max-width:700px){.v41-t td,.v41-t th{padding:6px 5px;font-size:11px;}.v41-t th{font-size:8.5px;letter-spacing:.5px;}
+  .v41-mx .v41-t td:first-child,.v41-mx .v41-t th:first-child{white-space:normal;min-width:112px;max-width:136px;line-height:1.3;}
+  .v41-ctl strong{min-width:84px!important;}
+  table.v41-t:not(.v41-mxt){min-width:0;} .v41-t td.v41-in{white-space:normal;} .v41-hm{display:none;}}
+`; document.head.appendChild(css); })();
+
+const V41_EB='#5b45c9';
+function v41F(v){ v=v17R(v||0); return (v<0?'−':'')+eur(Math.abs(v)); }
+function v41F2(v){ v=v17R(v||0); return (v<0?'−':'')+eur(Math.abs(v),2); }
+function v41Pc(a,b){ return b>0.004?(a/b*100).toFixed(0).replace('-','−')+' %':'—'; }
+function v41Col(v){ return v>0.004?'var(--gn)':v<-0.004?'var(--rd)':'var(--ink2)'; }
+// Conceptos de los gastos de explotación de unos totales: [nombre, importe] (suministros = tu parte)
+function v41Conceptos(T){ const out=[]; const gs=V22_GRUPOS.concat(Object.keys(T.grp||{}).filter(g=>!V22_GRUPOS.includes(g)));
+  gs.forEach(g=>{ const v=g===V22_GRUPOS[0]?T.sum:((T.grp||{})[g]||0); if(Math.abs(v)>=0.005) out.push([g,v17R(v)]); }); return out; }
+function v41Contexto(){ const L=v22Lineas(), P=v21Per(), FL=v23Fil(), en=l=>P.en(l.k)&&v23Pasa(l,FL); return {L,P,FL,en}; }
+function v41Pisos(C){ const {L,FL,en}=C; let ps=(D.props||[]).filter(p=>!FL.pid||String(p.id)===FL.pid);
+  return ps.map(p=>({p, X:v22Tot(L,l=>l.pid===String(p.id)&&en(l))})).filter(o=>!(FL.own&&!o.X.n)); }
+
+// ── Tarjetas del resumen: Facturado → Gastos de explotación → EBITDA → Beneficio → En el bolsillo ──
+v17Cajas=function(o){
+  const lq=o.lq||{on:false}, F=v17Fact(), P=F.per, T=F.T, faltan=F.faltan.length;
+  let IV={on:false}; try{ if(typeof v28Pat==='function') IV=v28Pat(); }catch(e){ console.warn('v28Pat',e); } const iv=IV.on?IV.V:0;
+  const sub=(t,st)=>'<div class="cb-sub"'+(st?' style="'+st+'"':'')+'>'+t+'</div>', wn='white-space:normal;line-height:1.35;', mu=wn+'color:var(--ink3);font-size:10px;margin-top:3px;';
+  const ltv=o.patBruto>0?o.deudaTotal/o.patBruto*100:0, cuando=P.cuando||(P.men?'en '+v17MesTxt(P.k,true):'en '+P.y), D_="v22VerDesglose()";
+  const avisoCuotas=faltan?sub('⚠️ falta'+(faltan===1?'':'n')+' '+faltan+' cuota'+(faltan===1?'':'s')+' de hipoteca por registrar',wn+'color:var(--rd);'):'';
+  const itpInq=v17R((T.itpR||0)+(T.itpP||0));
+  const noCuentan=[T.inqPagan?eur(T.inqPagan)+' de suministros que pagan los inquilinos':'',itpInq?eur(itpInq)+' de ITP que pagan los inquilinos':''].filter(Boolean);
+  const bolsillo=[T.cap?'− '+eur(T.cap)+' de capital de hipoteca':'',T.inv?'− '+eur(T.inv)+' de inversiones en los pisos':'',T.adel?'− '+eur(T.adel)+' de '+((T.itpP||0)>0.004?((T.sumP||0)>0.004?'suministros e ITP':'ITP'):'suministros')+' por cobrar':''].filter(Boolean);
+  const flujo='flujo previsto '+eur(o.ebitdaMes)+'/mes'+(o.rentB!==null&&o.rentB!==undefined&&isFinite(o.rentB)?' · rent. bruta '+o.rentB.toFixed(1)+'%':'');
+  const tFlujo='Flujo de caja previsto al mes con los contratos de hoy: '+eur(o.ingMes)+' de ingresos − '+eur(o.gasMes)+' de gastos (media del último año) − '+eur(o.cuoMes)+' de cuotas de los préstamos.';
+  let ingB=0; try{ if(typeof v30Clasificar==='function'){ const FL=(typeof v23Fil==='function')?v23Fil():null; ingB=v22Tot(v22Lineas(),l=>P.en(l.k)&&(!FL||v23Pasa(l,FL))&&l.banco).ing; } }catch(e){}
+  const top=v41Conceptos(T).filter(c=>c[1]>0.004).sort((a,b)=>b[1]-a[1]).slice(0,3).map(c=>c[0].replace(' (tu parte)','').replace(/,.*$/,'').toLowerCase()+' '+eur(c[1]));
+  const mg=T.ing>0.004?T.ebitda/T.ing*100:null;
+  return '<div class="cartera-grid">'
+    +v17Caja('Patrimonio bruto',eur(o.patBruto+(lq.on?lq.saldo:0)+iv),IV.on?sub('inmuebles '+eur(o.patBruto)+(lq.on?' + liquidez '+eur(lq.saldo):'')+' + fondos y bolsa '+eur(iv),wn):lq.on?v9SubBruto(o.patBruto,lq):sub('valor de los inmuebles'))
+    +v17Caja('Patrimonio neto',eur(o.patNeto+(lq.on?lq.neta:0)+iv),sub('−'+eur(o.deudaTotal)+' hipotecas (LTV '+(o.patBruto>0?ltv.toFixed(1):'0')+'%)'+v9SubNeto(lq)+(IV.on?' · +'+eur(iv)+' fondos y bolsa':''),wn),{vc:'var(--gn)'})
+    +(lq.on?v17Caja('Liquidez en cuentas',eur(lq.saldo),sub('neta '+eur(lq.neta)+' (sin fianzas ni reservas)'),{click:"v9Ir('ctasbanc')"})
+           :v17Caja('Liquidez en cuentas','—',sub('pon el saldo de tus cuentas'),{click:"v9Ir('ctasbanc')",vc:'var(--ink3)'}))
+    +v35RoceCaja(o,P,T,sub,wn,flujo,tFlujo)
+    +(IV.on?v28TiraPat(IV):'')
+    +v21Ctrl(P)
+    +'<div class="v41-res">'
+    +v17Caja('Facturado',eur(T.ing),sub('ingresos cobrados '+cuando+': rentas '+eur(T.ren)+(T.otr?' · otros '+eur(T.otr):''),wn)+(T.pen>0?sub(eur(T.pen)+' pendiente de cobro',wn+'color:var(--ye,#b45309);'):'')+(ingB>0.004?sub('🏦 '+eur(ingB)+' según las cuentas (sin conciliar)',mu):''),
+      {vc:'var(--gn)',click:D_,title:'Facturado = todo lo cobrado '+cuando+' en el mes al que corresponde: rentas '+eur(T.ren,2)+(T.otr?' y otros cobros '+eur(T.otr,2):'')+'. No cuentan las fianzas ni las garantías (depósitos), el ITP que se adelanta al inquilino ni lo que pagan los inquilinos de suministros (devuelve facturas: resta en los suministros). Pulsa para ver el desglose.'})
+    +v17Caja('Gastos de explotación',eur(T.expl),sub(top.length?top.join(' · '):'sin gastos',wn)+(noCuentan.length?sub('no cuentan: '+noCuentan.join(' · '),mu):''),
+      {vc:'var(--rd)',click:D_,title:'Lo que cuesta tener los pisos alquilados '+cuando+': suministros (solo tu parte), comunidad, IBI y tasas, seguros, mantenimiento, limpieza, gestoría y anuncios. No incluye la hipoteca (ni intereses ni capital) ni las inversiones. Pulsa para ver el desglose.'})
+    +v17Caja('EBITDA',eur(T.ebitda),sub((mg!==null?'margen '+mg.toFixed(0).replace('-','−')+' % · ':'')+'facturado − explotación',wn)+sub('antes de intereses, IRPF y amortizaciones',mu),
+      {vc:T.ebitda>=0?V41_EB:'var(--rd)',click:'v41Abrir()',title:'EBITDA '+cuando+' = facturado ('+eur(T.ing,2)+') − gastos de explotación ('+eur(T.expl,2)+'). Lo que generan los pisos antes de pagar la hipoteca, el IRPF y las amortizaciones: no depende de cómo se financió cada piso, así que sirve para compararlos. Pulsa para verlo por piso y por concepto.'}).replace('class="cartera-box"','class="cartera-box v41-ebitda"')
+    +v17Caja('Beneficio',eur(T.ben),sub('EBITDA − '+eur(T.fin)+' de intereses'+(T.cuo?' (y cuotas sin desglosar)':'')+' · antes del IRPF',wn)+(T.ing>0&&T.ben>0?sub(v22Pct(T.ben,T.ing)+' de lo facturado',mu):'')+avisoCuotas,
+      {vc:T.ben>=0?'var(--gn)':'var(--rd)',click:D_,title:'Lo que ganas '+cuando+': EBITDA '+eur(T.ebitda,2)+' − intereses de la hipoteca '+eur(T.fin,2)+'. Es lo que queda en el bolsillo más el capital de hipoteca que amortizas (tu deuda baja: patrimonio que ganas), lo invertido en los pisos y lo adelantado sin cobrar. Antes del IRPF y sin la amortización fiscal del piso (no es dinero que salga). Pulsa para ver el desglose.'})
+    +v17Caja('En el bolsillo',eur(T.bol),sub(bolsillo.length?eur(T.ben)+' de beneficio '+bolsillo.join(' '):'= beneficio: sin capital de hipoteca ni inversiones en los pisos',wn)+(T.cap?sub('🏠 +'+eur(T.cap)+' de patrimonio',wn+'color:var(--gn);'):''),
+      {vc:T.bol>=0?'var(--gn)':'var(--rd)',click:D_,title:'El dinero que de verdad te queda '+cuando+': todo lo cobrado ('+eur(T.cobrado,2)+') − todo lo pagado ('+eur(T.pagado,2)+'). Es el beneficio menos el capital de la hipoteca, las inversiones en los pisos y los suministros que adelantas. Pulsa para ver el desglose.'})
+    +'</div>'
+    +(IV.on?v28TiraRes(P,T):'')
+    +(typeof v30Tira==='function'?v30Tira(P,T):'')
+    +(typeof v31Tira==='function'?v31Tira(P,T):'')
+    +'</div>';
+};
+
+// ── Bloque del Dashboard: cuenta de resultados por piso o por concepto ──
+let _v41Vista='piso'; try{ const v=localStorage.getItem('rc-v41-vista'); if(v==='concepto'||v==='piso') _v41Vista=v; }catch(e){}
+function v41Vista(v){ _v41Vista=v==='concepto'?'concepto':'piso'; try{ localStorage.setItem('rc-v41-vista',_v41Vista); }catch(e){} const b=$i('v41-blk'); if(b) b.outerHTML=v41Bloque(); }
+function v41Bloque(){
+  let C; try{ C=v41Contexto(); }catch(e){ console.warn('v41',e); return ''; }
+  const {L,P,FL,en}=C, cuando=P.todo?P.cuando:P.men?v17MesTxt(P.k,true):P.y, filas=v41Pisos(C), ids=new Set((D.props||[]).map(p=>String(p.id)));
+  const T=v22Tot(L,en), Ts=v22Tot(L,l=>!ids.has(l.pid)&&en(l));
+  const seg='<div class="v41-seg" role="group" aria-label="Ver por piso o por concepto"><button type="button" aria-pressed="'+(_v41Vista==='piso')+'" onclick="v41Vista(\'piso\')">Por piso</button><button type="button" aria-pressed="'+(_v41Vista==='concepto')+'" onclick="v41Vista(\'concepto\')">Por concepto</button></div>';
+  const hd='<div class="v41-hd"><div class="v41-tt">Cuenta de resultados · '+v4Esc(cuando)+(v23TxtFil(FL)?' · '+v4Esc(v23TxtFil(FL)):'')+'</div>'+seg+'</div>';
+  const cuerpo=_v41Vista==='concepto'?v41Matriz(C,filas,T,Ts):v41PorPiso(C,filas,T,Ts);
+  return '<div class="v41-blk" id="v41-blk">'+hd+cuerpo
+    +'<div class="v41-nota"><strong>Facturado</strong> = rentas y otros cobros (sin fianzas ni lo que pagan los inquilinos de suministros). <strong>EBITDA</strong> = facturado − gastos de explotación: lo que genera cada piso antes de la hipoteca, el IRPF y las amortizaciones. <strong>Beneficio</strong> = EBITDA − intereses (antes del IRPF) = bolsillo + capital amortizado + inversiones + adelantos. Pulsa un piso para ver su ficha: conceptos, suministros, habitaciones y mes a mes.</div></div>';
+}
+function v41PorPiso(C,filas,T,Ts){
+  const max=Math.max(1,...filas.map(o=>Math.abs(o.X.ebitda)),Math.abs(Ts.ebitda||0));
+  const bar=v=>Math.abs(v)<0.5?'':'<span class="v41-bar" style="width:'+Math.max(2,Math.round(Math.abs(v)/max*56))+'px;background:'+(v>=0?V41_EB:'var(--rd)')+';"></span>';
+  const fila=(nom,X,pid,cls)=>'<tr class="'+(cls||'')+(pid?' v41-cl':'')+'"'+(pid?' onclick="v41Piso(\''+pid+'\')" title="Ver la ficha de '+v4Esc(nom.replace(/<[^>]+>/g,''))+'"':'')+'><td>'+nom+'</td>'
+    +'<td style="color:var(--gn);">'+v41F(X.ing)+'</td><td style="color:var(--rd);">'+v41F(-X.expl)+'</td>'
+    +'<td style="color:'+(X.ebitda>=0?V41_EB:'var(--rd)')+';font-weight:700;">'+(cls?'':bar(X.ebitda))+v41F(X.ebitda)+'</td><td style="color:var(--ink2);">'+v41Pc(X.ebitda,X.ing)+'</td>'
+    +'<td style="color:'+(X.fin?'var(--rd)':'var(--ink3)')+';">'+(X.fin?v41F(-X.fin):'—')+'</td><td style="color:'+v41Col(X.ben)+';font-weight:600;">'+v41F(X.ben)+'</td>'
+    +'<td style="color:var(--ink2);">'+(X.cap?v41F(-X.cap):'—')+'</td><td style="color:var(--ink2);">'+(X.inv?v41F(-X.inv):'—')+'</td><td style="color:'+v41Col(X.bol)+';">'+v41F(X.bol)+'</td></tr>';
+  const tab='<div class="tbl-wrap v41-tabp"><table class="v41-t v41-mxt"><thead><tr><th>Piso</th><th title="Rentas y otros cobros">Facturado</th><th title="Suministros (tu parte), comunidad, IBI, seguros, mantenimiento…">Gastos explot.</th><th>EBITDA</th><th title="EBITDA ÷ facturado">Margen</th><th title="Intereses de la hipoteca">Intereses</th><th title="EBITDA − intereses, antes del IRPF">Beneficio</th><th title="Capital de hipoteca amortizado: patrimonio">Capital hip.</th><th title="Mejoras, muebles, gastos de compra">Inversiones</th><th>En el bolsillo</th></tr></thead><tbody>'
+    +filas.map(o=>fila(v4Esc(o.p.nom||'Piso')+(o.p.pisoEntero?' <span style="font-weight:400;font-size:10px;color:var(--ink3);">piso entero</span>':''),o.X,String(o.p.id))).join('')
+    +(Ts.n?fila('<span style="color:var(--ink3);font-weight:400;">Sin piso (gastos generales)</span>',Ts,''):'')
+    +fila('Total',T,'','v41-tot')+'</tbody></table></div>';
+  const card=(o)=>{ const X=o.X; return '<div class="v41-card" onclick="v41Piso(\''+o.p.id+'\')"><div class="v41-cn"><span>'+v4Esc(o.p.nom||'Piso')+'</span><span style="color:'+(X.ebitda>=0?V41_EB:'var(--rd)')+';font-family:\'DM Mono\',monospace;">EBITDA '+v41F(X.ebitda)+'</span></div>'
+    +'<div style="height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-bottom:8px;"><div style="height:100%;width:'+Math.max(2,Math.round(Math.abs(X.ebitda)/max*100))+'%;background:'+(X.ebitda>=0?V41_EB:'var(--rd)')+';"></div></div>'
+    +'<div class="v41-kv"><div><span>Facturado</span><b style="color:var(--gn);">'+v41F(X.ing)+'</b></div><div><span>Gastos</span><b style="color:var(--rd);">'+v41F(-X.expl)+'</b></div><div><span>Margen</span><b>'+v41Pc(X.ebitda,X.ing)+'</b></div>'
+    +'<div><span>Intereses</span><b style="color:var(--rd);">'+(X.fin?v41F(-X.fin):'—')+'</b></div><div><span>Beneficio</span><b style="color:'+v41Col(X.ben)+';">'+v41F(X.ben)+'</b></div><div><span>Bolsillo</span><b style="color:'+v41Col(X.bol)+';">'+v41F(X.bol)+'</b></div></div></div>'; };
+  const cards='<div class="v41-cards">'+filas.map(card).join('')
+    +(Ts.n?'<div class="v41-card" style="cursor:default;"><div class="v41-cn"><span style="color:var(--ink3);">Sin piso (gastos generales)</span><span style="font-family:\'DM Mono\',monospace;color:var(--rd);">'+v41F(-Ts.expl-Ts.fin)+'</span></div></div>':'')
+    +'<div class="v41-card" style="cursor:default;"><div class="v41-cn"><span>Total</span><span style="color:'+(T.ebitda>=0?V41_EB:'var(--rd)')+';font-family:\'DM Mono\',monospace;">EBITDA '+v41F(T.ebitda)+'</span></div><div class="v41-kv"><div><span>Facturado</span><b style="color:var(--gn);">'+v41F(T.ing)+'</b></div><div><span>Gastos</span><b style="color:var(--rd);">'+v41F(-T.expl)+'</b></div><div><span>Margen</span><b>'+v41Pc(T.ebitda,T.ing)+'</b></div><div><span>Intereses</span><b style="color:var(--rd);">'+(T.fin?v41F(-T.fin):'—')+'</b></div><div><span>Beneficio</span><b style="color:'+v41Col(T.ben)+';">'+v41F(T.ben)+'</b></div><div><span>Bolsillo</span><b style="color:'+v41Col(T.bol)+';">'+v41F(T.bol)+'</b></div></div></div></div>';
+  return tab+cards;
+}
+// Matriz concepto × piso (como una hoja de cálculo): mismas cuentas que la cascada del desglose
+function v41Filas(T){ const R=[], r=(c,l,v,t)=>R.push({c,l,v,t});
+  r('sec','Facturado'); r('d','Rentas',T.ren); r('d','Otros cobros (penalizaciones, servicios…)',T.otr); r('sub','= Facturado',T.ing);
+  r('sec','Gastos de explotación'); r('d','Suministros · facturas',-(T.sumF||0)); r('d','Suministros · los pagan los inquilinos',v17R((T.sumR||0)+(T.sumP||0)+(T.sumS||0)),'Lo que les repartes de las facturas (cobrado o por cobrar) y los suministros cobrados sin su factura');
+  const gs=V22_GRUPOS.slice(1).concat(Object.keys(T.grp||{}).filter(g=>!V22_GRUPOS.includes(g))); gs.forEach(g=>r('d',g,-((T.grp||{})[g]||0)));
+  r('sub','= Gastos de explotación',-T.expl); r('eb','EBITDA',T.ebitda); r('mg','Margen EBITDA (sobre lo facturado)',null);
+  r('d','Intereses de la hipoteca',-(T.int||0)); r('d','Cuotas de hipoteca sin desglosar',-(T.cuo||0)); r('sub','= Beneficio (antes del IRPF)',T.ben);
+  r('d','Capital de la hipoteca (patrimonio)',-(T.cap||0)); r('d','Inversiones en los pisos',-(T.inv||0)); r('d','Suministros e ITP adelantados sin cobrar',-(T.adel||0)); r('tot','= En el bolsillo',T.bol);
+  return R; }
+function v41Matriz(C,filas,T,Ts){
+  const cols=filas.map(o=>({nom:o.p.nom||'Piso', X:o.X, pid:String(o.p.id)})); if(Ts.n) cols.push({nom:'Sin piso', X:Ts}); cols.push({nom:'Total', X:T, tot:true});
+  const base=v41Filas(T), por=cols.map(c=>v41Filas(c.X));
+  const vacia=i=>base[i].c==='d'&&por.every(f=>Math.abs(f[i].v||0)<0.005);
+  const td=(f,c,X)=>{ if(f.c==='sec') return '<td></td>'; if(f.c==='mg') return '<td style="color:var(--ink2);">'+v41Pc(X.ebitda,X.ing)+'</td>';
+    const v=f.v||0, col=f.c==='eb'?(v>=0?V41_EB:'var(--rd)'):(f.c==='d'?(v>0.004?'var(--gn)':v<-0.004?'var(--rd)':'var(--ink3)'):v41Col(v)); return '<td style="color:'+col+';'+(c.tot?'font-weight:700;':'')+'">'+(Math.abs(v)<0.005&&f.c==='d'?'—':v41F(v))+'</td>'; };
+  const rows=base.map((f,i)=>{ if(vacia(i)) return ''; const cls=f.c==='sec'?'v41-sec':f.c==='sub'?'v41-sub':f.c==='tot'?'v41-tot':f.c==='eb'?'v41-eb':f.c==='mg'?'v41-d':'v41-d';
+    return '<tr class="'+cls+'"'+(f.t?' title="'+v4Esc(f.t)+'"':'')+'><td>'+v4Esc(f.l)+'</td>'+cols.map((c,j)=>f.c==='sec'?'<td></td>':td(por[j][i],c,c.X)).join('')+'</tr>'; }).join('');
+  return '<div class="tbl-wrap v41-mx"><table class="v41-t v41-mxt"><thead><tr><th>Concepto</th>'+cols.map(c=>'<th'+(c.pid?' style="cursor:pointer;" onclick="v41Piso(\''+c.pid+'\')" title="Ver la ficha del piso"':'')+'>'+v4Esc(c.nom)+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
+}
+// En el resumen del Dashboard, justo debajo de las tarjetas de resultados
+function v41Poner(){ try{ const el=$i('d-cartera'); if(!el||el.style.display==='none') return; const g=el.querySelector('.cartera-grid'); const old=$i('v41-blk'); if(old) old.remove(); if(g) g.insertAdjacentHTML('afterend',v41Bloque());
+    // Mismo nombre en la tabla de inmuebles: «Facturado» (= ingresos)
+    el.querySelectorAll('th').forEach(th=>{ if(/^Ingresos /.test(th.textContent)) th.textContent=th.textContent.replace(/^Ingresos /,'Facturado '); }); }catch(e){ console.warn('v41 bloque',e); } }
+rCartera=(function(prev){ return function(){ const r=prev.apply(this,arguments); _v22Cache=null; try{ _v22Cache=v22Lineas(); v41Poner(); }finally{ _v22Cache=null; } return r; }; })(rCartera);
+function v41Abrir(){ const b=$i('v41-blk'); if(b){ try{ b.scrollIntoView({behavior:'smooth',block:'start'}); }catch(e){ b.scrollIntoView(); } } else v22VerDesglose(); }
+
+// ── Ficha económica de un piso ──
+let _v41Pid='';
+function v41Modo(m){ v21SetPer(m); v41Piso(_v41Pid); }
+function v41Nav(d){ const P=v21Per(); if(P.todo) return; let v;
+  if(d==='hoy') v=P.men?P.kH:P.kH.slice(0,4); else if(P.men) v=d<0?v17MesMenos(P.k,1):v17SigMes(P.k); else v=String(+P.y+d);
+  if(P.men?v>P.kH:v>P.kH.slice(0,4)) return; v21SetPer(null,v); v41Piso(_v41Pid); }
+function v41TipoSum(l){ try{ if(l.src==='compra'){ const x=(D.compras||[]).find(c=>String(c.id)===String(l.id)); return (x&&(v18Tipo(x)||x.con))||'Otros'; }
+    if(l.src==='gasto'){ const g=(D.gastos||[]).find(c=>String(c.id)===String(l.id)); const t=g?v4TipoSum(g.desc||''):''; return V4_SUMINISTROS.includes(t)?t:'Otros'; }
+    const p=(D.pagos||[]).find(c=>String(c.id)===String(l.id)); const t=p&&p.rep&&p.rep.tipo?p.rep.tipo:(p?v4TipoSum(p.con||''):''); return V4_SUMINISTROS.includes(t)?t:'Otros'; }catch(e){ return 'Otros'; } }
+function v41Piso(pid){
+  _v41Pid=String(pid); const p=(D.props||[]).find(x=>String(x.id)===_v41Pid); if(!p) return;
+  _v22Cache=null; const L=v22Lineas(); _v22Cache=L;
+  try{
+    const P=v21Per(), FL=v23Fil(), en=l=>l.pid===_v41Pid&&P.en(l.k)&&(!FL.own||l.own===FL.own), X=v22Tot(L,en), cuando=P.todo?P.cuando:P.men?v17MesTxt(P.k,true):P.y;
+    const on=m=>(P.todo?'todo':P.men?'mensual':'anual')===m;
+    const ctl='<div class="v41-ctl" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:-4px 0 12px;"><div class="v41-seg" role="group" aria-label="Periodo">'+[['mensual','Mensual'],['anual','Anual'],['todo','Todo']].map(([m,t])=>'<button type="button" aria-pressed="'+on(m)+'" onclick="v41Modo(\''+m+'\')">'+t+'</button>').join('')+'</div>'
+      +(P.todo?'<strong style="font-size:13px;">'+v4Esc(String(cuando).replace(/^./,c=>c.toUpperCase()))+'</strong>':'<button type="button" class="btn btn-ghost btn-xs" onclick="v41Nav(-1)" aria-label="Periodo anterior">‹</button><strong style="font-size:13px;min-width:110px;text-align:center;">'+v4Esc(String(cuando).replace(/^./,c=>c.toUpperCase()))+'</strong><button type="button" class="btn btn-ghost btn-xs" onclick="v41Nav(1)"'+((P.men?v17SigMes(P.k)<=P.kH:String(+P.y+1)<=P.kH.slice(0,4))?'':' disabled style="opacity:.35;"')+' aria-label="Periodo siguiente">›</button>')
+      +(P.actual||P.todo?'':'<button type="button" class="btn btn-ghost btn-xs" onclick="v41Nav(\'hoy\')">Hoy</button>')+(FL.own?'<span style="font-size:11px;color:var(--ink3);">· solo lo de '+v4Esc(v23NomOwn(FL.own))+'</span>':'')+'</div>';
+    const mg=X.ing>0.004?X.ebitda/X.ing*100:null;
+    const chip=(t,v,c,s)=>'<div><span>'+t+'</span><b style="color:'+c+';">'+v+'</b>'+(s?'<small>'+s+'</small>':'')+'</div>';
+    const chips='<div class="v41-chips">'+chip('Facturado',v41F(X.ing),'var(--gn)','rentas '+v41F(X.ren)+(X.otr?' · otros '+v41F(X.otr):'')+(X.pen>0?' · '+v41F(X.pen)+' pendiente':''))
+      +chip('Gastos explot.',v41F(-X.expl),'var(--rd)',(X.ing>0.004?v41Pc(X.expl,X.ing)+' de lo facturado · ':'')+'sin la hipoteca')
+      +chip('EBITDA',v41F(X.ebitda),X.ebitda>=0?V41_EB:'var(--rd)',mg!==null?'margen '+mg.toFixed(0).replace('-','−')+' %':'')
+      +chip('Beneficio',v41F(X.ben),v41Col(X.ben),'EBITDA − '+v41F(X.fin)+' de intereses')
+      +chip('En el bolsillo',v41F(X.bol),v41Col(X.bol),X.cap?'+ '+v41F(X.cap)+' de patrimonio (capital)':'')+'</div>';
+    // Cascada
+    const casc=v22Cascada(X).map(r=>{ if(r.l==='Ingresos') r.l='Facturado (ingresos)'; const v=r.sg==='-'?-r.v:r.v, eb=/EBITDA/.test(r.l);
+      const st=r.c==='t'?'font-weight:700;font-size:14px;border-top:2px solid var(--ink2);background:var(--bg);':r.c==='s'?'font-weight:700;font-size:13.5px;border-top:1px solid var(--line2);'+(eb?'background:rgba(98,80,214,.07);':''):r.c==='h'?'font-weight:600;font-size:13px;border-top:1px solid var(--line);':'font-size:12px;color:var(--ink2);';
+      const col=eb?(r.v>=0?V41_EB:'var(--rd)'):r.c==='t'||r.c==='s'?v41Col(r.v):r.c==='d'?'var(--ink2)':v41Col(v);
+      return '<div style="display:flex;align-items:flex-start;gap:10px;padding:6px 8px 6px '+(r.c==='d'?'22px':'8px')+';'+st+'"><div style="flex:1;min-width:0;">'+(r.c==='h'&&r.sg==='-'?'− ':r.c==='s'||r.c==='t'?'= ':'')+v4Esc(r.l)+(r.n?'<div style="font-size:10.5px;font-weight:400;color:var(--ink3);line-height:1.45;margin-top:2px;">'+v4Esc(r.n)+'</div>':'')+'</div><div class="mono" style="flex:none;white-space:nowrap;color:'+col+';">'+v41F2(r.c==='d'?r.v:v)+'</div></div>'; }).join('');
+    // Gastos por concepto
+    const cs=v41Conceptos(X).sort((a,b)=>b[1]-a[1]), mx=Math.max(1,...cs.map(c=>Math.abs(c[1])));
+    const conc=cs.length?'<div class="v41-cb">'+cs.map(([g,v])=>'<div>'+v4Esc(g)+'</div><div class="mono" style="color:'+(v>=0?'var(--rd)':'var(--gn)')+';">'+v41F2(-v)+' <span style="color:var(--ink3);font-size:10.5px;">'+(X.ing>0.004?v41Pc(v,X.ing):'')+'</span></div><div class="v41-bt"><i style="width:'+Math.max(1,Math.abs(v)/mx*100).toFixed(1)+'%;background:'+(v>=0?'#d9573a':'#1baf7a')+';"></i></div>').join('')+'</div>'
+      +'<div class="v41-nota">El porcentaje es sobre lo facturado. Suministros: solo tu parte (abajo, el detalle).</div>':'<div class="v41-nota">Sin gastos de explotación en este periodo.</div>';
+    // Suministros por tipo
+    const st={}; const add=(t,k,v)=>{ st[t]=st[t]||{f:0,i:0,p:0}; st[t][k]+=v; };
+    L.filter(en).forEach(l=>{ if(l.t==='sumF') add(v41TipoSum(l),'f',l.imp); else if(l.t==='sumR'||l.t==='sumS') add(v41TipoSum(l),'i',l.imp); else if(l.t==='sumP') add(v41TipoSum(l),'p',l.imp); });
+    const tps=Object.keys(st).sort((a,b)=>(st[b].f-st[a].f));
+    const sumi=tps.length?'<div class="tbl-wrap"><table class="v41-t"><thead><tr><th>Suministro</th><th>Facturas</th><th title="Lo que pagan los inquilinos (repartido de las facturas)">Inquilinos</th><th>Tu parte</th></tr></thead><tbody>'
+      +tps.map(t=>{ const o=st[t], tu=v17R(o.f-o.i-o.p); return '<tr><td>'+v4Esc(t)+'</td><td style="color:var(--rd);">'+v41F2(-o.f)+'</td><td class="v41-wr" style="color:var(--gn);">'+v41F2(o.i+o.p)+(o.p>0.004?'<br><span style="color:var(--ink3);font-size:10px;">'+v41F2(o.p)+' por cobrar</span>':'')+'</td><td style="color:'+(tu>0.004?'var(--rd)':'var(--ink2)')+';font-weight:600;">'+v41F2(-tu)+'</td></tr>'; }).join('')
+      +'<tr class="v41-tot"><td>Total</td><td>'+v41F2(-X.sumF)+'</td><td>'+v41F2((X.sumR||0)+(X.sumP||0)+(X.sumS||0))+'</td><td>'+v41F2(-X.sum)+'</td></tr></tbody></table></div>'
+      +'<div class="v41-nota">Las facturas a tu nombre se reparten a los inquilinos por días y personas (Facturas → Habs). Para Hacienda, lo que les repercutes es ingreso y la factura gasto deducible: el resultado es el mismo que «tu parte».'+(X.sumE?' Además, '+v41F2(X.sumE)+' de facturas del piso entero las pagan los arrendatarios (no cuentan).':'')+'</div>':'';
+    // Facturado por habitación
+    const hb={}; const pById=new Map((D.pagos||[]).map(x=>[String(x.id),x])), inqs=new Map((D.inqs||[]).map(i=>[String(i.id),i]));
+    L.filter(l=>en(l)&&(l.t==='ren'||l.t==='otr')&&l.src==='pago').forEach(l=>{ const pg=pById.get(String(l.id)); if(!pg) return; let co=null; try{ co=pg.coId?v4Co(pg.coId):v4CoDeInq(pg.inqId,pg.mes); }catch(e){}
+      let h=''; try{ h=co?(co.pisoEntero?'Piso entero':(typeof v39HabEn==='function'?v39HabEn(co,l.k+'-15'):String(v4Hab(co)))):String((inqs.get(String(pg.inqId))||{}).hab||''); }catch(e){}
+      h=h||'?'; const i=inqs.get(String(pg.inqId)), nom=i?((i.nom||'')+' '+(i.ap||'')).trim():'';
+      hb[h]=hb[h]||{imp:0,ks:new Set(),noms:new Set()}; hb[h].imp+=l.imp; hb[h].ks.add(l.k); if(nom) hb[h].noms.add(nom); });
+    const hs=Object.keys(hb).sort((a,b)=>(parseInt(a)||99)-(parseInt(b)||99)||a.localeCompare(b));
+    const habs=hs.length?'<div class="tbl-wrap"><table class="v41-t"><thead><tr><th>Habitación</th><th style="text-align:left;">Inquilino</th><th>Meses</th><th>Facturado</th><th>% del piso</th></tr></thead><tbody>'
+      +hs.map(h=>{ const o=hb[h]; return '<tr><td>'+(/^\d+$/.test(h)?'Hab. '+v4Esc(h):v4Esc(h))+'</td><td class="v41-in" style="text-align:left;font-family:\'DM Sans\',sans-serif;white-space:normal;">'+v4Esc([...o.noms].join(', '))+'</td><td>'+o.ks.size+'</td><td style="color:var(--gn);">'+v41F2(o.imp)+'</td><td style="color:var(--ink2);">'+v41Pc(o.imp,X.ing)+'</td></tr>'; }).join('')+'</tbody></table></div>':'';
+    // Mes a mes (anual y todo)
+    const mesa=P.men?'':v41MesAMes(L,en,P);
+    // Movimientos
+    const ms=L.filter(en).sort((a,b)=>(a.f||a.k+'-01').localeCompare(b.f||b.k+'-01')||a.t.localeCompare(b.t));
+    const movs='<details style="margin-top:14px;"><summary style="cursor:pointer;font-size:12.5px;font-weight:600;color:var(--ink2);">📋 Cada cobro y cada gasto de '+v4Esc(p.nom)+' ('+ms.length+')</summary><div class="tbl-wrap" style="max-height:380px;overflow:auto;margin-top:8px;"><table class="v41-t"><thead><tr><th>Fecha</th><th style="text-align:left;">Concepto</th><th class="v41-hm" style="text-align:left;">Cuenta como</th><th>Importe</th></tr></thead><tbody>'
+      +(ms.map(l=>{ const s=V22_SG[l.t]===undefined?0:V22_SG[l.t], v=s*l.imp; return '<tr'+(s?'':' style="color:var(--ink3);"')+'><td>'+(l.f?v4F2(l.f):v17MesTxt(l.k,false))+'</td><td style="text-align:left;font-family:\'DM Sans\',sans-serif;white-space:normal;">'+v4Esc(l.txt)+'</td><td class="v41-hm" style="text-align:left;font-family:\'DM Sans\',sans-serif;">'+v4Esc(V22_ET[l.t]||l.g||'')+'</td><td style="color:'+(s?v41Col(v):'var(--ink3)')+';">'+(s?v41F2(v):'('+v41F2(l.imp)+')')+'</td></tr>'; }).join('')||'<tr><td colspan="4" style="color:var(--ink3);text-align:left;">Sin movimientos en este periodo.</td></tr>')
+      +'</tbody></table></div></details>';
+    const H=t=>'<div class="v41-h">'+t+'</div>';
+    v4Modal('🏠 '+v4Esc(p.nom||'Piso')+' · cuenta de resultados',ctl+chips
+      +H('De lo facturado al bolsillo')+'<div style="border:1px solid var(--line);border-radius:10px;overflow:hidden;">'+casc+'</div>'
+      +(cs.length||true?H('Gastos de explotación por concepto')+conc:'')
+      +(sumi?H('Suministros')+sumi:'')
+      +(habs?H('Facturado por habitación')+habs:'')
+      +(mesa?H('Mes a mes')+mesa:'')
+      +movs
+      +'<div class="v41-nota">🔒 Las fianzas y garantías no cuentan (se devuelven). 🧾 El beneficio es antes del IRPF y sin la amortización fiscal del piso y los muebles (no es dinero que salga; se calcula en Fiscal).'+(X.cuo?' ⚠️ Hay cuotas de hipoteca sin desglosar: regístralas en Hipotecas con su recibo para separar intereses (gasto) y capital (patrimonio).':'')+'</div>',
+      '<button class="btn btn-secondary" onclick="closeM(\'m-v4\');v41Abrir()">Ver todos los pisos</button>');
+    const m=document.querySelector('#m-v4 .modal'); if(m) m.style.maxWidth='860px';
+  }finally{ _v22Cache=null; }
+}
+// Mes a mes de un piso: barras de facturado y gastos de explotación y línea de EBITDA (un solo eje en €)
+function v41MesAMes(L,en,P){
+  const by=new Map(); L.filter(en).forEach(l=>{ let a=by.get(l.k); if(!a){ a=[]; by.set(l.k,a); } a.push(l); });
+  let ks=[]; if(P.todo){ for(let k=P.k0;k<=P.kH&&ks.length<600;k=v17SigMes(k)) ks.push(k); } else { for(let m=1;m<=12;m++){ const k=P.y+'-'+String(m).padStart(2,'0'); if(k<=P.kH) ks.push(k); } }
+  if(!ks.length) return '';
+  let grupos=ks.map(k=>({k, t:v17MesTxt(k,false), T:v22Tot(by.get(k)||[])}));
+  if(grupos.length>24){ const ys=[...new Set(ks.map(k=>k.slice(0,4)))]; grupos=ys.map(y=>({k:y, t:y, T:v22Tot(L.filter(l=>en(l)&&l.k.slice(0,4)===y))})); }
+  const vals=grupos.flatMap(g=>[g.T.ing,g.T.expl,g.T.ebitda]), hi=Math.max(1,...vals), lo=Math.min(0,...vals);
+  const est=(typeof innerWidth==='number'&&innerWidth<700), W=est?380:760, H=est?190:210, pl=est?36:48, pr=8, pt=10, pb=24, fs=est?8.5:10, iw=W-pl-pr, ih=H-pt-pb, n=grupos.length, bw=iw/n, y=v=>pt+ih*(hi-v)/(hi-lo||1);
+  const ticks=[], rg=Math.max(1,hi-lo), e10=Math.pow(10,Math.floor(Math.log10(rg/4))), st=[1,2,2.5,5,10].map(m=>m*e10).find(x=>rg/x<=5)||10*e10;
+  for(let v=Math.ceil(lo/st)*st;v<=hi+1e-6&&ticks.length<12;v+=st) ticks.push(Math.round(v*100)/100);
+  let s='<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="Facturado, gastos de explotación y EBITDA por '+(grupos[0]&&grupos[0].k.length===4?'año':'mes')+'" style="display:block;max-width:100%;height:auto;font-family:\'DM Sans\',sans-serif;">';
+  ticks.forEach(v=>{ s+='<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+y(v).toFixed(1)+'" y2="'+y(v).toFixed(1)+'" stroke="currentColor" stroke-opacity="'+(v===0?.35:.08)+'"/><text x="'+(pl-6)+'" y="'+(y(v)+3.5).toFixed(1)+'" text-anchor="end" font-size="'+fs+'" fill="currentColor" fill-opacity=".55">'+(Math.abs(v)>=1000?(v/1000).toLocaleString('es-ES',{maximumFractionDigits:1})+'k':Math.round(v))+'</text>'; });
+  const b=Math.max(2,Math.min(16,bw*0.32));
+  grupos.forEach((g,i)=>{ const cx=pl+bw*i+bw/2, T=g.T, y0=y(0);
+    const rect=(x,v,c,t)=>{ const yv=y(v), top=Math.min(yv,y0), h=Math.max(0.5,Math.abs(yv-y0)); return '<rect x="'+x.toFixed(1)+'" y="'+top.toFixed(1)+'" width="'+b.toFixed(1)+'" height="'+h.toFixed(1)+'" rx="2" fill="'+c+'"><title>'+t+'</title></rect>'; };
+    s+=rect(cx-b-1,T.ing,'#1baf7a',g.t+' · facturado '+v41F2(T.ing))+rect(cx+1,T.expl,'#d9573a',g.t+' · gastos de explotación '+v41F2(T.expl));
+    if(i%Math.max(1,Math.ceil(n/(est?6:12)))===0) s+='<text x="'+cx.toFixed(1)+'" y="'+(H-8)+'" text-anchor="middle" font-size="'+fs+'" fill="currentColor" fill-opacity=".6">'+v4Esc(g.t)+'</text>'; });
+  s+='<polyline fill="none" stroke="'+V41_EB+'" stroke-width="2" points="'+grupos.map((g,i)=>(pl+bw*i+bw/2).toFixed(1)+','+y(g.T.ebitda).toFixed(1)).join(' ')+'"/>';
+  grupos.forEach((g,i)=>{ s+='<circle cx="'+(pl+bw*i+bw/2).toFixed(1)+'" cy="'+y(g.T.ebitda).toFixed(1)+'" r="'+(est?3:4)+'" fill="'+V41_EB+'" stroke="var(--card,#fff)" stroke-width="'+(est?1.5:2)+'"><title>'+g.t+' · EBITDA '+v41F2(g.T.ebitda)+'</title></circle>'; });
+  s+='</svg>';
+  const ley='<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--ink2);margin:4px 0 6px;"><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#1baf7a;vertical-align:-1px;"></i> Facturado</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#d9573a;vertical-align:-1px;"></i> Gastos de explotación</span><span><i style="display:inline-block;width:14px;height:2px;background:'+V41_EB+';vertical-align:3px;"></i> EBITDA</span></div>';
+  const tab='<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:11.5px;color:var(--ink2);">Ver en tabla</summary><div class="tbl-wrap"><table class="v41-t v41-mxt"><thead><tr><th>'+(grupos[0].k.length===4?'Año':'Mes')+'</th><th>Facturado</th><th>Gastos explot.</th><th>EBITDA</th><th>Intereses</th><th>Beneficio</th><th>Bolsillo</th></tr></thead><tbody>'
+    +grupos.map(g=>'<tr><td>'+v4Esc(g.t)+'</td><td>'+v41F2(g.T.ing)+'</td><td>'+v41F2(-g.T.expl)+'</td><td style="color:'+(g.T.ebitda>=0?V41_EB:'var(--rd)')+';font-weight:700;">'+v41F2(g.T.ebitda)+'</td><td>'+v41F2(-g.T.fin)+'</td><td>'+v41F2(g.T.ben)+'</td><td>'+v41F2(g.T.bol)+'</td></tr>').join('')+'</tbody></table></div></details>';
+  return ley+s+tab;
+}
+
+// ── Desglose: acceso a la vista por piso y por concepto ──
+v22VerDesglose=(function(prev){ return function(){ const r=prev.apply(this,arguments);
+  try{ const c=$i('m-v4-c'); if(c&&!$i('v41-dl')) c.insertAdjacentHTML('afterbegin','<div id="v41-dl" style="display:flex;justify-content:flex-end;margin:-6px 0 8px;"><button type="button" class="btn btn-ghost btn-xs" onclick="closeM(\'m-v4\');v41Abrir()">📊 EBITDA por piso y por concepto</button></div>'); }catch(e){}
+  return r; }; })(v22VerDesglose);
+
+// ── Gráfica de evolución: EBITDA mes a mes (mismo panel que ingresos, gastos y beneficio) ──
+(function(){ try{ if(!V17_SER.some(s=>s.id==='ebitda')){ const i=V17_SER.findIndex(s=>s.id==='ben'); V17_SER.splice(i+1,0,{id:'ebitda', nom:'EBITDA', pan:'mes', tipo:'line', col:V41_EB, bueno:1, flujo:true, desc:'Facturado − gastos de explotación del mes (antes de intereses, IRPF y amortizaciones)'}); } }catch(e){ console.warn('v41 serie',e); } })();
+v17Serie=(function(prev){ return function(){ const S=prev.apply(this,arguments);
+  try{ if(S&&S.rows){ const L=v22Lineas(), FL=v23Fil(), by=new Map(); L.forEach(l=>{ if(!v23Pasa(l,FL)) return; let a=by.get(l.k); if(!a){ a=[]; by.set(l.k,a); } a.push(l); });
+    S.rows.forEach(r=>{ const ls=by.get(r.k); r.ebitda=ls?v22Tot(ls).ebitda:0; }); } }catch(e){ console.warn('v41 serie',e); }
+  return S; }; })(v17Serie);
+
 
 </script>
 </body>
