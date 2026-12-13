@@ -20997,7 +20997,7 @@ async function v26Copias(){
 // ── Descargar una copia completa (las dos partes) a tu dispositivo ──
 function v26DescargarCopia(){
   const leer=k=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } };
-  const o={app:'RentaControl · Gentaury', version:'4.41', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
+  const o={app:'RentaControl · Gentaury', version:'4.42', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
   const blob=new Blob([JSON.stringify(o)],{type:'application/json'}), a=document.createElement('a'), d=new Date();
   a.href=URL.createObjectURL(blob); a.download='rentacontrol_copia_completa_'+d.v12Dia()+'_'+v26Hhmm(d).replace(':','')+'.json'; document.body.appendChild(a); a.click();
   setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(e){} },2000);
@@ -23893,6 +23893,248 @@ v17Serie=(function(prev){ return function(){ const S=prev.apply(this,arguments);
   try{ if(S&&S.rows){ const L=v22Lineas(), FL=v23Fil(), by=new Map(); L.forEach(l=>{ if(!v23Pasa(l,FL)) return; let a=by.get(l.k); if(!a){ a=[]; by.set(l.k,a); } a.push(l); });
     S.rows.forEach(r=>{ const ls=by.get(r.k); r.ebitda=ls?v22Tot(ls).ebitda:0; }); } }catch(e){ console.warn('v41 serie',e); }
   return S; }; })(v17Serie);
+
+
+// ══════════════════════════════════════════════════════════════
+// v4.42 · Rentas cobradas por adelantado (uno o varios meses) sin romper los suministros
+// ══════════════════════════════════════════════════════════════
+// El pago de un mes queda «cerrado» cuando se envía su email (lo que pide queda en ese pago) o cuando se cobra dentro de su
+// plazo normal. Si la renta de un mes se cobra ANTES de que se abra el plazo de su email (de 5 a 3 días antes del vencimiento)
+// y el email no se ha enviado, ese mes sigue abierto: los suministros que se repartan hasta entonces se piden con su email
+// (antes saltaban al primer mes sin cobrar: con enero y febrero pagados en diciembre, la luz de diciembre iba a marzo).
+// Si llega el último día para enviar el email y no hay nada pendiente, el mes se cierra y lo siguiente va al mes que viene.
+// Pagar por adelantado es voluntario del inquilino: el arrendador no puede exigir más de una mensualidad (art. 17.2 LAU).
+
+function v42Fecha(s){ s=String(s||''); return /^\d{4}-\d{2}-\d{2}/.test(s)?s.slice(0,10):''; }
+// Plazo del email del mes M (el mismo cálculo que el aviso «Enviar el email mensual»)
+function v42Plazo(co,M){
+  const F=co&&v4F(co), V=F&&v4Venc(co,M); if(!F||!V) return null;
+  let fm=false; try{ fm=v5Nuevo(co)&&M===v4MesSig(F.slice(0,7))&&v5FirmaFinMes(F); }catch(e){}
+  const ini=fm?F:(fxAdd(V,-5)<F?F:fxAdd(V,-5)), lim=fm?fxAdd(F,1):(fxAdd(V,-3)<F?F:fxAdd(V,-3));
+  return {ini, lim, V};
+}
+// Lo que pediría hoy el email del mes M (renta sin cobrar + suministros + otras cantidades)
+function v42PendMes(co,M){ try{ const c=v4CalculoMensual(co,M); return v12R2((+c.renta||0)+(+c.sSum||0)+(+c.sOtras||0)); }catch(e){ return 0; } }
+// De eso, lo que viene de meses anteriores (no sale en la tarjeta del mes, sí en su email)
+function v42PendAnt(co,M){ try{ const c=v4CalculoMensual(co,M); return v12R2(c.sum.concat(c.otras).filter(p=>p.mes&&p.mes<M).reduce((s,p)=>s+(+p.imp||0),0)); }catch(e){ return 0; } }
+// La renta del mes M cobrada antes de que se abriera el plazo de su email → {fecha, imp, ini, lim, V} o null
+function v42RentaAdel(co,M){
+  if(!co||!M) return null; const F=v4F(co); if(!F||M<=F.slice(0,7)) return null;
+  const P=v42Plazo(co,M); if(!P) return null;
+  const a=v12AlqRecs(co,M).filter(v12Pag); if(!a.length) return null;
+  const fs=a.map(p=>v42Fecha(p.fechaOrden||p.fecha)).filter(Boolean).sort(); if(!fs.length||!(fs[0]<P.ini)) return null;
+  return Object.assign({fecha:fs[0], imp:v12R2(a.reduce((s,p)=>s+(+p.imp||0),0))},P);
+}
+// ¿Puede el mes M recibir todavía suministros? (contratos de Pagos)
+function v42Abierto(co,M,hoy){
+  const c=v4Ciclo(co,M); if(c.email) return false;
+  if(!v4Pagado(co,M)) return true;
+  const F=v4F(co); if(!F||M===F.slice(0,7)) return false;            // la renta del mes de la firma se paga al firmar
+  const P=v42Plazo(co,M); if(!P) return false;
+  const o=v42Fecha(v4OrdenPago(co,M)); if(!o||!(o<P.ini)) return false;   // cobrado en su plazo: cerrado, como siempre
+  if((hoy||v4Hoy())<=P.lim) return true;
+  return v42PendMes(co,M)>0.004;                                       // su email aún tiene algo que pedir
+}
+// Lo mismo para un inquilino sin contrato en Pagos (su ficha)
+function v42AbiertoInq(inqId,M,hoy){
+  const i=v4Inq(inqId), c=(i&&i.ciclos&&i.ciclos[M])||{}; if(c.email) return false;
+  const a=(D.pagos||[]).filter(p=>p.inqId==inqId&&p.mes===M&&v12EsAlq(p)&&p.estado==='pagado'); if(!a.length) return true;
+  const V=v4VencInq(inqId,M); if(!V) return false; const ini=fxAdd(V,-5), lim=fxAdd(V,-3);
+  const fs=[v42Fecha(c.orden)].concat(a.map(p=>v42Fecha(p.fechaOrden||p.fecha))).filter(Boolean).sort(), o=fs[fs.length-1];
+  if(!o||!(o<ini)) return false;
+  if((hoy||v4Hoy())<=lim) return true;
+  return (D.pagos||[]).some(p=>p.inqId==inqId&&p.mes===M&&!v12Pag(p)&&!v12EsDep(p)&&!/bonific/i.test(p.con||'')&&(+p.imp||0)>0.004);
+}
+
+// ── Mes al que va la parte de una factura: el primero cuyo pago siga abierto ──
+v18Destino=function(co,inqId,hoy){
+  hoy=hoy||v4Hoy(); let M=v4MesSig(hoy.slice(0,7));
+  for(let g=0;g<24;g++,M=v4MesSig(M)){
+    if(co){ if(!(v4RentaMes(co,M)>0)){ if(co.retencion&&co.retencion.comunicada) return {omitir:true, motivo:'liquidada'}; return {mes:M, liq:true}; }
+      if(!v42Abierto(co,M,hoy)) continue; return {mes:M}; }
+    const i=v4Inq(inqId); if(!i) return {omitir:true, motivo:'sinInq'};
+    if(!v12LegadoActivo(i,M)) return {mes:M, liq:true};
+    if(!v42AbiertoInq(inqId,M,hoy)) continue;
+    return {mes:M};
+  }
+  return {omitir:true, motivo:'sinMes'};
+};
+
+// ── Tarjeta de Pagos: qué pasa con un mes cobrado por adelantado ──
+function v42TxtTarjeta(co,M,hoy){
+  const ra=v42RentaAdel(co,M); if(!ra) return '';
+  const c=v4Ciclo(co,M), ms=v4MesNom(M), pend=v42PendMes(co,M);
+  let t='⏩ Renta cobrada por adelantado el '+v4F2(ra.fecha)+'.';
+  if(c.email) t+=pend>0.004?' El email del '+v4F2(c.email)+' pide solo lo pendiente ('+v4E2(pend)+' €).':' El email del '+v4F2(c.email)+' ya está cobrado.';
+  else if(pend>0.004){ const ant=v42PendAnt(co,M); t+=' Lo pendiente ('+v4E2(pend)+' €'+(ant>0.004&&ant<pend-0.004?', con '+v4E2(ant)+' € de meses anteriores':ant>0.004?', de meses anteriores':'')+') se pide con el email de '+ms+', del '+v4DM(ra.ini)+' al '+v4DM(ra.lim)+'.'; }
+  else if((hoy||v4Hoy())<=ra.lim) t+=' Los suministros que se repartan hasta el '+v4F2(ra.lim)+' se piden con el email de '+ms+'.';
+  else t+=' No hay suministros pendientes en este pago.';
+  return t;
+}
+v12HtmlUnidad=(function(prev){ return function(u,M,hoy){ let h=prev.apply(this,arguments);
+  try{ if(!u||!u.co) return h; const t=v42TxtTarjeta(u.co,M,hoy); if(!t) return h;
+    const box='<div class="v42-adel" style="font-size:10.5px;line-height:1.45;margin-top:5px;padding:5px 7px;border-radius:6px;background:rgba(91,69,201,.09);color:var(--ink2);">'+v4Esc(t)+'</div>';
+    const i=h.indexOf('<div style="margin-top:6px;">'); if(i>0) h=h.slice(0,i)+box+h.slice(i); }
+  catch(e){ console.warn('v42 tarjeta',e); }
+  return h; }; })(v12HtmlUnidad);
+
+// ── Email y WhatsApp del pago: la renta ya pagada se dice con su fecha ──
+v19Email=(function(prev){ return function(d){ const r=prev.apply(this,arguments);
+  try{ if(r&&d&&d.co&&!(d.renta>0)&&d.ya>0){ const ra=v42RentaAdel(d.co,d.M); if(ra){ const ms=v4MesNom(d.M);
+    r.texto=r.texto.replace('- Renta de '+ms+': ya pagados '+v4E2(d.ya)+' euros.','- Renta de '+ms+': '+v4E2(d.ya)+' euros, ya pagada por adelantado el '+v4F2(ra.fecha)+'.'); } } }
+  catch(e){ console.warn('v42 email',e); }
+  return r; }; })(v19Email);
+v19WA=(function(prev){ return function(d){ let t=prev.apply(this,arguments);
+  try{ if(typeof t==='string'&&d&&d.co&&!(d.renta>0)&&d.ya>0){ const ra=v42RentaAdel(d.co,d.M); if(ra){ const ms=v4MesNom(d.M);
+    t=t.replace('• Renta de '+ms+': ya pagados '+v4E2(d.ya)+' € ✓','• Renta de '+ms+': '+v4E2(d.ya)+' €, ya pagada por adelantado el '+v4F2(ra.fecha)+' ✓'); } } }
+  catch(e){ console.warn('v42 WhatsApp',e); }
+  return t; }; })(v19WA);
+
+// ── Avisos del pago mensual de un mes cobrado por adelantado ──
+// Con algo pendiente, el email sigue haciendo falta (antes se daba por hecho al estar «cobrado»); sin nada, se explica por qué no.
+v4AlertasContrato=(function(prev){ return function(co,hoy){ const out=prev.apply(this,arguments);
+  try{ if(!co||co.pisoEntero||!Array.isArray(out)) return out;
+    const H=co.hechos||{}, meses=new Set();
+    out.forEach(a=>{ const m=/^pm:(\d{4}-\d{2}):(email|rec)$/.exec((a&&a.k)||''); if(m) meses.add(m[1]); });
+    meses.forEach(M=>{
+      const ra=v42RentaAdel(co,M); if(!ra) return;
+      const c=v4Ciclo(co,M), ms=v4MesNom(M), pend=v42PendMes(co,M), em=out.find(a=>a.k==='pm:'+M+':email'), rec=out.find(a=>a.k==='pm:'+M+':rec');
+      const txtRA='La renta de '+ms+' ('+v4E2(ra.imp)+' €) ya está cobrada por adelantado (pago del '+v4F2(ra.fecha)+').';
+      const set=(a,auto)=>{ a.auto=!!auto; a.hecho=!!(auto||H[a.k]); a.hechoEl=H[a.k]||''; };
+      if(em&&!c.email){
+        if(pend>0.004){ set(em,false); em.titulo='Enviar el email mensual de '+ms+' (solo lo pendiente: la renta ya está cobrada) · '+em.lugar;
+          em.det=txtRA+' El email pide solo lo pendiente: '+v4E2(pend)+' € (suministros y demás), con vencimiento el '+v4F2(ra.V)+'. Envíalo entre el '+v4F2(ra.ini)+' y el '+v4F2(ra.lim)+', con cada suministro por separado (art. 17.4 LAU): los 5 € de descuento se cuentan desde el envío (cláusula «Bonificación por rapidez»).'; }
+        else em.det=txtRA+' Por ahora no hay suministros ni otras cantidades pendientes para este pago, así que no hace falta email. Si se reparte una factura hasta el '+v4F2(ra.lim)+', su parte irá a este pago y el aviso se volverá a abrir.';
+      }
+      if(rec&&pend>0.004){ set(rec,!!c.justif); rec.det=String(rec.det||'')+' La renta ya está cobrada por adelantado: falta lo pendiente ('+v4E2(pend)+' €).'; }
+      // Email ya enviado y lo que pide sin cobrar: el descuento de 24 h y, pasado el vencimiento, el aviso de fuera de plazo
+      if(c.email&&pend>0.004&&em){
+        const fd=new Date(v4DT(c.email).getTime()+864e5), kd='pm:'+M+':dto', kt='pm:'+M+':tarde';
+        if(!out.some(a=>a.k===kd)) out.push(Object.assign({},em,{k:kd, fecha:fxIso(fd), desde:c.email.slice(0,10), titulo:'Fin del descuento de 5 € a las '+v4HM(fd)+' · '+em.lugar,
+          det:'Si '+em.nom+' ordena el pago de lo pendiente ('+v4E2(pend)+' €) antes del '+v4F2(fxIso(fd))+' a las '+v4HM(fd)+' (24 h desde el email), paga 5 € menos.', tpl:[], tipo:'Automático', nivel:'info', caduca:fxIso(fd), auto:false, hecho:!!H[kd], hechoEl:H[kd]||''}));
+        if(!out.some(a=>a.k===kt)) out.push(Object.assign({},em,{k:kt, fecha:fxAdd(ra.V,1), desde:fxAdd(ra.V,1), titulo:'Pago fuera de plazo: WhatsApp y penalización de 20 € · '+em.lugar,
+          det:txtRA+' No consta el pago de lo pedido en el email del '+v4F2(c.email)+' ('+v4E2(pend)+' €) ordenado como máximo el '+v4F2(ra.V)+'. Manda el WhatsApp de pago fuera de plazo y suma 20 € (se pierde el descuento de 5 €).', tpl:['4'], tipo:'Recomendado', nivel:'alto', caduca:'', auto:!!c.pen20, hecho:!!(c.pen20||H[kt]), hechoEl:H[kt]||''}));
+      }
+    });
+  }catch(e){ console.warn('v42 avisos',e); }
+  return out; }; })(v4AlertasContrato);
+
+// ── Registrar cobro antes del plazo: solo la renta marcada y, si quiere, varios meses de una vez ──
+// Meses que se pueden pagar juntos desde M: los siguientes con renta, sin email enviado y sin renta cobrada (como mucho 12)
+function v42Meses(co,M0){
+  const imp=m=>v12R2(v12PendCobroCo(co,m).filter(l=>v12EsAlq(l)&&l.mes===m).reduce((s,l)=>s+(+l.imp||0),0));
+  const out=[{M:M0, imp:imp(M0)}]; let m=v4MesSig(M0);
+  for(let g=0;g<11;g++,m=v4MesSig(m)){ if(!(v4RentaMes(co,m)>0)||v4Ciclo(co,m).email||v12AlqRecs(co,m).some(v12Pag)) break; const x=imp(m); if(!(x>0)) break; out.push({M:m, imp:x}); }
+  return out;
+}
+function v42TxtMeses(ms){ const n=ms.map(x=>v4MesNom(x.M)); return n.length===1?'solo '+n[0]:n.length===2?n[0]+' y '+n[1]:'de '+n[0]+' a '+n[n.length-1]; }
+// Se puede cobrar por adelantado el mes M si su email no se ha enviado, la renta está sin cobrar y no es el mes de la firma
+function v42PuedeAdel(co,M){
+  if(!co||co.pisoEntero) return null; const F=v4F(co); if(!F||M<=F.slice(0,7)) return null;
+  if(v4Ciclo(co,M).email||!(v4RentaMes(co,M)>0)||v12AlqRecs(co,M).some(v12Pag)) return null;
+  return v42Plazo(co,M);
+}
+v12Cobro=(function(prev){ return function(key,M,soloIds){
+  let co=null, P=null, sel=soloIds;
+  try{ const u=v12UnidadMes(key,M); co=u&&u.co; P=co?v42PuedeAdel(co,M):null;
+    if(P&&!soloIds&&v4Hoy()<P.ini){ const ks=v12PendCobroCo(co,M).filter(l=>v12EsAlq(l)&&l.mes===M).map(l=>l.key); if(ks.length) sel=ks; } }
+  catch(e){ console.warn('v42 cobro',e); P=null; }
+  const r=prev.call(this,key,M,sel);
+  try{ const x=_v12Cobro; if(!x||!P||x.key!==key||x.M!==M) return r;
+    const ms=v42Meses(co,M); x.v42={P, meses:ms, coId:co.id}; x.v42n=1;
+    const orden=$i('v12c-orden'), fg=orden&&orden.closest('.fg'); if(!fg) return r;
+    const opts=ms.map((m,i)=>'<option value="'+(i+1)+'">'+(i+1)+' · '+v4Esc(v42TxtMeses(ms.slice(0,i+1)))+'</option>').join('');
+    const box=document.createElement('div'); box.id='v42-adel'; box.style.cssText='display:none;margin-top:9px;padding:9px 11px;border-radius:9px;background:rgba(91,69,201,.08);border:1px solid rgba(91,69,201,.22);font-size:11.5px;line-height:1.55;';
+    box.innerHTML='<strong>⏩ Pago por adelantado</strong> · la orden es anterior al plazo del email de '+v4Esc(v4MesNom(M))+' (del '+v4F2(P.ini)+' al '+v4F2(P.lim)+'). '
+      +'Marca solo lo que paga ahora: lo que se quede sin marcar (suministros, reembolsos…) y lo que se reparta hasta ese plazo se pide con el email de '+v4Esc(v4MesNom(M))+'.'
+      +(ms.length>1?'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:7px;"><label for="v42-n" style="font-size:11.5px;text-transform:none;letter-spacing:0;font-family:inherit;color:var(--ink);font-weight:600;margin:0;">Meses de renta que paga</label>'
+        +'<select id="v42-n" style="width:auto;max-width:100%;" onchange="v42CambiaN()">'+opts+'</select></div><div id="v42-ext"></div>':'')
+      +'<div style="font-size:10.5px;color:var(--ink3);margin-top:5px;">Es voluntario del inquilino: el arrendador no puede exigir más de una mensualidad por adelantado (art. 17.2 LAU).</div>';
+    fg.parentNode.insertBefore(box,fg); v12CobroCalc(); }
+  catch(e){ console.warn('v42 cobro',e); }
+  return r; }; })(v12Cobro);
+function v42CambiaN(){ const x=_v12Cobro; if(!x||!x.v42) return; const s=$i('v42-n'); x.v42n=Math.max(1,Math.min(x.v42.meses.length,+(s&&s.value)||1));
+  const imp=$i('v12c-imp'); if(imp) imp.dataset.manual=''; v12CobroCalc(); }
+function v42PintarExt(){ const x=_v12Cobro, b=$i('v42-ext'); if(!x||!x.v42||!b) return;
+  const ext=x.v42.meses.slice(1,x.v42n);
+  b.innerHTML=ext.map(m=>'<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 8px;border-radius:7px;background:var(--bg);margin-top:4px;font-size:12px;"><span style="min-width:0;">✓ Renta de '+v4Esc(v4MesNom(m.M))+' de '+m.M.slice(0,4)+'</span><span class="mono" style="white-space:nowrap;flex-shrink:0;">'+v4E2(m.imp)+'\u00a0€</span></div>').join(''); }
+// Las rentas de los meses siguientes entran en lo seleccionado (el cálculo y el importe por defecto las suman)
+v12CobroSel=(function(prev){ return function(){ const s=prev.apply(this,arguments), x=_v12Cobro;
+  if(!x||!x.v42||!(x.v42n>1)) return s;
+  return s.concat(x.v42.meses.slice(1,x.v42n).map(m=>({key:'v42:'+m.M, con:'Alquiler', mes:m.M, imp:m.imp, v42:true}))); }; })(v12CobroSel);
+v12CobroCalc=(function(prev){ return function(){
+  try{ const x=_v12Cobro, box=$i('v42-adel');
+    if(x&&x.v42&&box){ const o=v42Fecha(gi('v12c-orden')), en=!!o&&o<x.v42.P.ini; box.style.display=en?'':'none';
+      const s=$i('v42-n'); if(!en&&x.v42n!==1){ x.v42n=1; if(s) s.value='1'; const imp=$i('v12c-imp'); if(imp) imp.dataset.manual=''; }
+      const rap=$i('v12c-rap'); if(rap){ const varios=x.v42n>1; if(varios){ rap.checked=false; rap.dataset.manual=''; } rap.disabled=varios; }
+      v42PintarExt(); } }
+  catch(e){ console.warn('v42 calc',e); }
+  return prev.apply(this,arguments); }; })(v12CobroCalc);
+v12GuardarCobro=(function(prev){ return function(){ const x=_v12Cobro; if(!x||!x.v42||!(x.v42n>1)) return prev.apply(this,arguments); return v42GuardarVarios(); }; })(v12GuardarCobro);
+// Un solo pago para varios meses: la misma orden, forma de pago, cuenta y justificante; el importe se reparte mes a mes
+function v42GuardarVarios(){
+  const x=_v12Cobro, sel=v12CobroSel(), base=sel.filter(l=>!l.v42), ext=sel.filter(l=>l.v42);
+  if(!base.length){ v4Msg('v12c-res','Marca al menos la renta de '+v4MesNom(x.M)+'.','r'); return; }
+  const u=v12UnidadMes(x.key,x.M), co=u&&u.co; if(!co){ toast('No encuentro ese cobro',false); return; }
+  const impS=gi('v12c-imp'), imp=impS===''?null:v12R2(String(impS).replace(',','.')); if(imp!==null&&!(imp>=0)){ v4Msg('v12c-res','El importe no es válido.','r'); return; }
+  const cta=gi('v12c-cta'), medio=$i('v12c-medio')?gi('v12c-medio'):'', just=$i('v12c-just-data')?gi('v12c-just-data'):'', justName=$i('v12c-just-name')?gi('v12c-just-name'):'';
+  if(just&&!/^(drive:|data:)/.test(just)){ v4Msg('v12c-res','El justificante aún se está subiendo: espera un momento.','r'); return; }
+  const orden=gi('v12c-orden'), email=$i('v12c-email')?gi('v12c-email'):undefined;
+  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(orden)){ v4Msg('v12c-res','Indica la fecha y la hora del pago.','r'); return; }
+  if(!(orden.slice(0,10)<x.v42.P.ini)){ v4Msg('v12c-res','Para cobrar varios meses de una vez, la orden tiene que ser anterior al '+v4F2(x.v42.P.ini)+' (plazo del email de '+v4MesNom(x.M)+').','r'); return; }
+  if(email&&orden<email){ v4Msg('v12c-res','La orden de pago no puede ser anterior al envío del email. Revisa las fechas.','r'); return; }
+  const partes=[{M:x.M, sel:base.map(l=>l.key), need:v12R2(base.reduce((s,l)=>s+(+l.imp||0),0)), email}].concat(ext.map(l=>({M:l.mes, need:v12R2(l.imp), renta:true})));
+  const total=v12R2(partes.reduce((s,p)=>s+p.need,0)); let resto=imp===null?total:imp; const hechos=[], ids=[];
+  partes.forEach((p,i)=>{ const ult=i===partes.length-1, a=v12R2(ult?resto:Math.min(resto,p.need)); if(!(a>0.004)) return; resto=v12R2(resto-a);
+    let s=p.sel; if(p.renta){ s=v12PendCobroCo(co,p.M).filter(l=>v12EsAlq(l)&&l.mes===p.M).map(l=>l.key); if(!s.length) return; }
+    const r=v12AplicarCobro(co,p.M,{orden, email:p.email, imp:a, cta, sel:s, medio, just, justName, rapido:false});
+    hechos.push(Object.assign({M:p.M},r)); (r.ids||[]).forEach(id=>ids.push(id)); });
+  _v12Cobro=null; closeM('m-v4'); v12RefrescarPagos();
+  const pag=v12R2(imp===null?total:imp), falta=v12R2(Math.max(0,total-pag)), sobra=v12R2(Math.max(0,pag-total)), txt=v42TxtMeses(hechos.map(h=>({M:h.M})));
+  toast((falta>0.004?'Cobro parcial guardado ('+txt+') · faltan '+v4E2(falta)+' €':'Cobro por adelantado guardado: '+txt+' · '+v4E2(pag)+' €'+(sobra>0.004?' · '+v4E2(sobra)+' € de más':''))+v15SufijoCuenta('pago',ids));
+  return hechos;
+}
+
+// ── «Mensaje enviado»: en un mes cobrado por adelantado, la marca del email se puede quitar (el cobro es anterior al email) ──
+v19DesmarcarEnviado=(function(prev){ return function(key,M){
+  let dueno=null, c=null;
+  try{ const d=v19Datos(key,M); dueno=d&&v19Dueno(d); c=dueno&&dueno.ciclos&&dueno.ciclos[M]; }catch(e){}
+  if(!(c&&c.orden&&c.email&&String(c.orden)<String(c.email))) return prev.apply(this,arguments);
+  const orden=c.orden; dueno.ciclos=Object.assign({},dueno.ciclos,{[M]:Object.assign({},c,{orden:''})});
+  let r=false; try{ r=prev.apply(this,arguments); } finally{ const n=Object.assign({},(dueno.ciclos||{})[M]||{}); n.orden=orden; dueno.ciclos=Object.assign({},dueno.ciclos,{[M]:n}); dueno._upd=Date.now(); }
+  if(r) saveAndSync(); return r; }; })(v19DesmarcarEnviado);
+
+// ── Cuentas: un ingreso que paga varias rentas por adelantado (500 € = enero + febrero) se reconoce y no cuenta dos veces ──
+// Solo con el inquilino nombrado en el concepto; si cuadra con rentas aún sin cobrar se propone (nunca se concilia solo) y si
+// cuadra con rentas ya cobradas en esa cuenta se ofrece «Unir».
+v30Resolver=(function(prev){ return function(e,uc,usados,noAuto){ const r=prev.apply(this,arguments);
+  try{ if(!r||r.st!=='prov'||r.hayDep||!(r.nombrados&&r.nombrados.length)) return r;
+    const keys=r.nombrados, km=e.fecha.slice(0,7), sets=[];
+    if(r.meses&&r.meses.length) sets.push(r.meses.slice());
+    else [km, v4MesSig(km)].forEach(s=>{ let ms=[], m=s; for(let n=1;n<=12;n++,m=v4MesSig(m)){ ms=ms.concat([m]); if(!(s===km&&n===1)) sets.push(ms.slice()); } });
+    const cL=new Map(), cP=new Map(), lin=(x,k)=>{ const q=x.key+'|'+k; if(!cL.has(q)) cL.set(q,v30Lineas(x,k,false,usados)); return cL.get(q); }, pagd=(x,k)=>{ const q=x.key+'|'+k; if(!cP.has(q)) cP.set(q,v30Pagadas(x,k,usados,false)); return cP.get(q); };
+    const sols=[], add=(tipo,ls,ms)=>{ if(!ls.length) return; const k=ls.map(l=>l.key).sort().join(','); if(sols.some(s=>s.tipo===tipo&&s.k===k)) return; sols.push({tipo,k,ls,ms,imp:v30Sum(ls),adel:true}); };
+    sets.forEach(ms=>{
+      const X=[]; let falta=false;
+      ms.forEach(k=>{ const xs=v30Units(k,uc).filter(x=>x.own===e.own&&keys.includes(x.key)); if(!xs.length) falta=true; xs.forEach(x=>X.push({x,k})); }); if(falta) return;
+      const enM=l=>ms.includes(String(l.mes||'').slice(0,7)), cubre=ls=>ms.every(k=>ls.some(l=>String(l.mes||'').slice(0,7)===k));
+      const pend=v30Uniq(X.flatMap(({x,k})=>lin(x,k))), soloR=pend.filter(l=>v12EsAlq(l)&&enM(l));
+      if(soloR.length&&cubre(soloR)&&v30Eq(v30Sum(soloR),e.imp)) add('pend',soloR,ms);
+      else if(pend.length&&cubre(pend.filter(enM))&&v30Eq(v30Sum(pend),e.imp)) add('pend',pend,ms);
+      const pag=v30Uniq(X.flatMap(({x,k})=>pagd(x,k))), pagR=pag.filter(l=>l.rec&&v12EsAlq(l.rec));
+      [pagR,pag].forEach(ls=>{ if(!ls.length||!cubre(ls)) return;
+        const dup=ls.filter(l=>l.dest===e.ctaId&&(!l.fecha||v30Dias(l.fecha,e.fecha)<=20)), cash=ls.filter(l=>l.dest==='__no'||((v9Cta(l.dest)||{}).tipo==='efectivo'));
+        if(dup.length===ls.length&&v30Eq(v30Sum(dup),e.imp)) add('dup',dup,ms); else if(cash.length===ls.length&&v30Eq(v30Sum(cash),e.imp)) add('cash',cash,ms); });
+    });
+    if(!sols.length) return r;
+    const base={e:r.e, meses:r.meses, nombrados:r.nombrados, sols, hayDep:r.hayDep};
+    if(sols.length===1){ const s=sols[0];
+      if(s.tipo==='dup') return Object.assign(base,{st:'dup', sol:s});
+      if(s.tipo==='cash') return Object.assign(base,{st:'cash', sol:s});
+      return noAuto&&noAuto.has(e.id)?Object.assign(base,{st:'prov', sol:null}):Object.assign(base,{st:'prop', sol:s}); }
+    return Object.assign(base,{st:'amb', cuenta:!sols.some(s=>s.tipo!=='pend')}); }
+  catch(err){ console.warn('v42 conciliación',err); }
+  return r; }; })(v30Resolver);
 
 
 </script>
