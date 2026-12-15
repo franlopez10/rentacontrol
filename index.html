@@ -20997,7 +20997,7 @@ async function v26Copias(){
 // ── Descargar una copia completa (las dos partes) a tu dispositivo ──
 function v26DescargarCopia(){
   const leer=k=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } };
-  const o={app:'RentaControl · Gentaury', version:'4.43', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
+  const o={app:'RentaControl · Gentaury', version:'4.44', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
   const blob=new Blob([JSON.stringify(o)],{type:'application/json'}), a=document.createElement('a'), d=new Date();
   a.href=URL.createObjectURL(blob); a.download='rentacontrol_copia_completa_'+d.v12Dia()+'_'+v26Hhmm(d).replace(':','')+'.json'; document.body.appendChild(a); a.click();
   setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(e){} },2000);
@@ -24506,6 +24506,481 @@ v22VerDesglose=(function(prev){ return function(){ const r=prev.apply(this,argum
       tb.querySelectorAll('tr').forEach(tr=>{ const c=tr.children[i]; if(c) c.remove(); }); });
   }catch(e){ console.warn('v43 desglose',e); }
   return r; }; })(v22VerDesglose);
+
+
+// ══════════════════════════════════════════════════════════════
+// v4.44 · Salida con el día que elijas, prórroga y nuevo contrato con el mismo inquilino, y próximos fines de contrato
+// ──────────────────────────────────────────────────────────────
+// 1. SALIDA: se elige el día. Si es antes de lo que permite el preaviso (cláusula 16: 10 días en temporal; 30 días y 6 meses
+//    en vivienda habitual, art. 11.1 LAU) y lo habéis acordado, se marca «🤝 pactada»: la renta y los suministros se cobran
+//    hasta ese día (el arrendador renuncia al resto del preaviso; art. 1255 CC). La ventana enseña al momento lo que paga,
+//    lo que se le devuelve de renta y de fianza, y lo que queda retenido; Pagos, suministros y la devolución se recalculan solos.
+// 2. PRÓRROGA (temporal): una sola, por escrito antes del fin, con la causa vigente y como mucho 12 meses en total salvo que
+//    la causa siga y esté documentada (art. 9 bis LAU, cláusula 3). Se actualiza el fin de la causa declarado y se calcula el
+//    ITP de la prórroga: base = rentas de la prórroga (arts. 7.1.B y 10.2.e TRLITPAJD).
+// 3. NUEVO CONTRATO CON EL MISMO INQUILINO (p. ej. de temporal a vivienda habitual): extinción por mutuo acuerdo del actual
+//    y firma del nuevo, sin salida: sin llaves ni Anexo II; la fianza pasa al nuevo; la renta ya cobrada se reparte por días
+//    entre los dos contratos; lo cobrado de meses siguientes pasa al nuevo. Se puede deshacer.
+// 4. PRÓXIMOS FINES DE CONTRATO: arriba en Habitaciones, quién, dónde, qué día y cuántos días faltan, con sus botones.
+// ══════════════════════════════════════════════════════════════
+function v44R(x){ return Math.round((+x||0)*100)/100; }
+function v44Nuevo(co){ return co&&co.ext44&&co.ext44.nuevoId?v4Co(co.ext44.nuevoId):null; }
+function v44Viejo(co){ return co&&co.nov44&&co.nov44.de?v4Co(co.nov44.de):null; }
+function v44MesExt(co){ return co&&co.ext44?String(co.ext44.fecha||'').slice(0,7):''; }
+
+// ── 1. Salida ──
+v4SalidaValida=(function(prev){ return function(co){ const r=prev.apply(this,arguments);
+  if(r&&co&&co.salida&&co.salida.pacto&&co.salida.S) return Object.assign({},r,{valida:co.salida.S, ok:true, motivos:[], pacto:true, pactoF:co.salida.pactoF||''});
+  return r; }; })(v4SalidaValida);
+// Las rentas pendientes que se recalculan son solo las de ESTE contrato (con dos contratos seguidos no se pisan)
+v4ActualizarRentasPendientes=function(co){
+  if(!co) return;
+  (D.pagos||[]).filter(p=>p&&(p.inqId==co.inqId||p.coId===co.id)&&p.con==='Alquiler'&&p.estado!=='pagado'&&(p.notas==='Auto'||p.v4)&&v12RecDeCo(p,co,p.mes)).forEach(p=>{
+    const imp=v4RentaMes(co,p.mes); if(imp>0) p.imp=imp; else p._borrar=true; });
+  D.pagos=(D.pagos||[]).filter(p=>!p._borrar);
+};
+// Lo antes que puede salir con un aviso dado el día A, según el contrato
+function v44Minima(co,A){ try{ const sv=v4SalidaValida(Object.assign({},co,{salida:{A,S:A}})); return sv?sv.valida:''; }catch(e){ return ''; } }
+// Cuánto paga, cuánto se le devuelve y qué queda retenido, con una salida provisional
+function v44Calc(co,s){
+  const tmp=Object.assign({},co,{salida:s}), fin=v4FinCobro(tmp), mF=fin.slice(0,7), R=v38DevRenta(tmp), P=v37Partes(tmp);
+  const deu=v38Pend(tmp).filter(p=>!(v12EsAlq(p)&&p.mes>mF)).map(p=>{ let imp=v44R(+p.imp||0); if(v12EsAlq(p)&&p.con==='Alquiler'&&(p.notas==='Auto'||p.v4)){ const d=v4RentaMes(tmp,p.mes); if(d>0) imp=Math.min(imp,d); } return {p, imp}; }).filter(x=>x.imp>0.004);
+  let disp=P.tot; const cF=[], resto=[]; deu.forEach(x=>{ if(x.imp<=disp+0.004){ cF.push(x); disp=v44R(disp-x.imp); } else resto.push(x); });
+  const ret0=v44R((parseFloat(co.ret)||100)*v4NumPersonas(tmp,fin)), ret=v44R(Math.max(0,Math.min(ret0,disp))), devF=v44R(disp-ret);
+  let devR=R.tot; const cR=[], quedan=[]; resto.forEach(x=>{ if(x.imp<=devR+0.004){ cR.push(x); devR=v44R(devR-x.imp); } else quedan.push(x); });
+  const sum=a=>v44R(a.reduce((s,x)=>s+x.imp,0)); let x37={falta:0,sigue:false}; try{ x37=v37Dep(tmp,v4Hoy()); }catch(e){}
+  return {tmp, fin, mF, renta:v4RentaMes(tmp,mF), R, P, deu, cF, cR, quedan, deuF:sum(cF), deuR:sum(cR), falta:sum(quedan), ret, devF, devR, total:v44R(devF+devR), x37};
+}
+// Igual, pero con los suministros ya repartidos por días hasta esa salida (ensayo sobre una copia: no cambia nada)
+function v44CalcExacto(co,s){
+  const P0=D.pagos, del0=D._del, s0=co.salida, tenia=Object.prototype.hasOwnProperty.call(co,'salida');
+  try{ D.pagos=P0.map(p=>JSON.parse(JSON.stringify(p))); if(del0) D._del=JSON.parse(JSON.stringify(del0)); co.salida=s; try{ v37Reset(); }catch(e){}
+    try{ v18Sync(); }catch(e){ console.warn('v44 ensayo',e); }
+    return v44Calc(co,s); }
+  finally{ D.pagos=P0; if(del0) D._del=del0; if(tenia) co.salida=s0; else delete co.salida; try{ v37Reset(); }catch(e){} }
+}
+function v44Salida(coId){
+  const co=v4Co(coId); if(!co) return; try{ if(v44LimpiarItp()) saveAndSync(); }catch(e){} const s=co.salida||{}, hoy=v4Hoy(), F=v4F(co), E=v4E(co), hab=v7EsHab(co);
+  if(co.ext44){ toast('Este contrato ya terminó: sigue en el contrato nuevo',false); return; }
+  const A0=s.A||hoy, min0=v44Minima(co,A0), S0=s.S||min0||hoy;
+  const html='<div style="font-size:12px;color:var(--ink3);margin-bottom:10px;line-height:1.5;">'+v4Esc(v4NombresCompletos(co))+' · '+v4Esc(v4Lugar(co))+' · '+(hab?'vivienda habitual':'temporal')+(hab?'':' · fin del contrato el '+v4F2(E))+'</div>'
+    +'<div class="fg"><div class="fgrp"><label>Día en que avisó por escrito</label><input type="date" id="v44s-a" value="'+A0+'" oninput="v44SalidaPintar(\''+coId+'\')"></div>'
+    +'<div class="fgrp"><label>Día de salida (último día que paga)</label><input type="date" id="v44s-s" value="'+S0+'" oninput="v44SalidaPintar(\''+coId+'\')"></div></div>'
+    +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 8px;" id="v44s-chips"></div>'
+    +'<div id="v44s-pacto" style="display:none;margin:4px 0 8px;padding:9px 11px;border-radius:9px;background:rgba(5,150,105,.07);border:1px solid rgba(5,150,105,.25);">'
+      +'<label class="v44-ck" style="font-weight:600!important;"><input type="checkbox" id="v44s-ok" style="width:auto;margin-top:2px;"'+(s.pacto?' checked':'')+' onchange="v44SalidaPintar(\''+coId+'\')"><span>🤝 Lo habéis acordado: se va ese día aunque no cumpla el preaviso</span></label>'
+      +'<div class="fg" style="margin-top:6px;"><div class="fgrp"><label>Fecha del acuerdo</label><input type="date" id="v44s-pf" value="'+(s.pactoF||hoy)+'" max="'+hoy+'"></div><div class="fgrp" style="font-size:11px;color:var(--ink3);line-height:1.5;align-self:end;">Renuncias al resto del preaviso (art. 1255 CC). Déjalo por escrito (WhatsApp o email): el Anexo II recoge la fecha.</div></div></div>'
+    +'<div id="v44s-res"></div>';
+  v4Modal('🚪 Salida de '+v4Nombres(co),html,(s.S?'<button class="btn btn-danger" onclick="v44QuitarSalida(\''+coId+'\')">Quitar la salida</button>':'')+'<button class="btn btn-primary" id="v44s-g" onclick="v44GuardarSalida(\''+coId+'\')">Guardar</button>');
+  const ft=document.querySelector('#m-v4 .modal-footer'); if(ft){ ft.style.flexWrap='wrap'; ft.style.rowGap='8px'; }
+  v44SalidaPintar(coId);
+}
+function v44SalidaPintar(coId){
+  const co=v4Co(coId), b=$i('v44s-res'); if(!co||!b) return; const A=gi('v44s-a'), S=gi('v44s-s'), hoy=v4Hoy(), E=v4E(co), hab=v7EsHab(co), F=v4F(co);
+  const min=A?v44Minima(co,A):'', pb=$i('v44s-pacto'), ok=$i('v44s-ok');
+  const ch=$i('v44s-chips'); if(ch){ const c=(t,v)=>v?'<button type="button" class="btn btn-ghost btn-xs" onclick="$i(\'v44s-s\').value=\''+v+'\';v44SalidaPintar(\''+coId+'\')">'+t+'</button>':''; ch.innerHTML=c('Lo antes que permite el contrato: '+v4F2(min),min)+(hab?'':c('Fin del contrato: '+v4F2(E),E))+(hoy>=F?c('Hoy',hoy):''); }
+  if(!A||!S){ b.innerHTML='<div class="alert alert-y" style="display:block;font-size:12px;">Indica el día del aviso y el de salida.</div>'; return; }
+  if(S<A){ b.innerHTML='<div class="alert alert-r" style="display:block;font-size:12px;">La salida no puede ser antes del aviso.</div>'; return; }
+  if(S<F){ b.innerHTML='<div class="alert alert-r" style="display:block;font-size:12px;">La salida no puede ser antes de la firma ('+v4F2(F)+').</div>'; return; }
+  const antes=!!(min&&S<min&&(hab||S<E)); if(pb) pb.style.display=antes?'':'none';
+  const pacto=antes&&ok&&ok.checked, s={A,S}; if(pacto){ s.pacto=true; s.pactoF=gi('v44s-pf')||hoy; }
+  let x; try{ x=v44CalcExacto(co,s); }catch(e){ console.warn('v44 salida',e); b.innerHTML=''; return; }
+  const fila=(k,v,st)=>'<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 2px;border-bottom:1px dashed var(--line);font-size:12.5px;'+(st||'')+'"><span style="min-width:0;">'+k+'</span><span class="mono" style="white-space:nowrap;">'+v+'</span></div>';
+  const e=v=>v4E2(v)+'\u00a0€', mes=v4MesNom(x.mF);
+  let cab;
+  if(!hab&&S>=E) cab='<div class="alert alert-g" style="display:block;font-size:12px;line-height:1.5;">Sale al terminar el contrato ('+v4F2(E)+'): no es un desistimiento. Paga hasta el '+v4F2(x.fin)+'.</div>';
+  else if(!antes) cab='<div class="alert alert-g" style="display:block;font-size:12px;line-height:1.5;">✓ Cumple el preaviso ('+(hab?'30 días y 6 meses desde la firma':'10 días y 1 mes desde la firma')+'). Paga hasta el <strong>'+v4F2(x.fin)+'</strong>.</div>';
+  else if(pacto) cab='<div class="alert alert-g" style="display:block;font-size:12px;line-height:1.5;">🤝 Salida pactada el '+v4F2(s.pactoF)+': paga hasta el <strong>'+v4F2(x.fin)+'</strong> (sin el acuerdo, hasta el '+v4F2(min)+').</div>';
+  else cab='<div class="alert alert-y" style="display:block;font-size:12px;line-height:1.5;">⚠️ Con el aviso del '+v4F2(A)+', lo antes que puede salir es el <strong>'+v4F2(min)+'</strong>: si no lo habéis acordado, la renta y los suministros se cobran hasta ese día. Si lo habéis acordado, marca «🤝».</div>';
+  const deuTxt=xs=>xs.map(y=>v4Esc(v38TxtDeuda(y.p))+' '+v4E2(y.imp)+' €').join(' · ');
+  b.innerHTML=cab+'<div style="background:var(--bg);border-radius:10px;padding:8px 12px;margin-top:8px;">'
+    +'<div style="font-size:11px;font-weight:700;color:var(--ink3);text-transform:uppercase;letter-spacing:.6px;margin:2px 0 4px;">Lo que se calcula solo</div>'
+    +fila('Renta de '+mes+' hasta el '+v4DM(x.fin),e(x.renta))
+    +x.R.ls.map(r=>fila('↩️ Ya pagó '+v4MesNom(r.mes)+(r.debido>0?'':' entero')+': se le devuelve '+v38TxtDias(r),'+'+e(r.dev),'color:var(--gn);')).join('')
+    +fila('Fianza'+(x.P.g>0?' + garantía':''),e(x.P.tot))
+    +(x.deuF>0?fila('− Lo que debe, pagado con la fianza <span style="color:var(--ink3);font-size:11px;">('+deuTxt(x.cF)+')</span>','−'+e(x.deuF)):'')
+    +fila('− Retención para las facturas que falten (hasta el '+v4F2(v4AddM(x.fin,1))+')','−'+e(x.ret))
+    +fila('= Fianza que se devuelve',e(x.devF),'font-weight:600;')
+    +(x.deuR>0?fila('− Lo que debe, descontado de la renta a devolver','−'+e(x.deuR)):'')
+    +fila('<strong>Total a devolverle en la entrega de llaves</strong>','<strong>'+e(x.total)+'</strong>','border-bottom:none;font-size:13.5px;')+'</div>'
+    +(x.falta>0.004?'<div class="alert alert-r" style="display:block;font-size:11.5px;margin-top:8px;">La fianza no alcanza: le quedan '+e(x.falta)+' por pagar ('+deuTxt(x.quedan)+').</div>':'')
+    +(x.x37.sigue&&x.x37.falta>0.004?'<div class="alert alert-y" style="display:block;font-size:11.5px;margin-top:8px;">⚠️ De su fianza constan '+e(x.x37.falta)+' sin apuntar en Pagos: apúntalos («🔒 Añadir la fianza» en la tarjeta del mes de la firma) para que la cuenta cuadre.</div>':'')
+    +'<div style="font-size:11px;color:var(--ink3);line-height:1.55;margin-top:8px;">Al guardar se recalculan Pagos (la renta de '+mes+' y los meses siguientes), los suministros por días hasta el '+v4F2(x.fin)+' y los avisos. El dinero se mueve el día de las llaves con «💶 Devolución en la salida»: la renta devuelta resta de los ingresos de '+mes+'. Las facturas que lleguen después se pagan con la retención («💶 Retención», como máximo un mes después; art. 36.4 LAU).</div>';
+  const g=$i('v44s-g'); if(g) g.textContent=antes&&!pacto?'Guardar (cobra hasta el '+v4F2(min)+')':'Guardar la salida del '+v4F2(S);
+}
+function v44GuardarSalida(coId){
+  const co=v4Co(coId); if(!co) return; const A=gi('v44s-a'), S=gi('v44s-s'), F=v4F(co), E=v4E(co), hab=v7EsHab(co);
+  if(!A||!S){ toast('Indica el aviso y el día de salida',false); return; } if(S<A){ toast('La salida no puede ser antes del aviso',false); return; } if(F&&S<F){ toast('La salida no puede ser antes de la firma',false); return; }
+  const min=v44Minima(co,A), antes=!!(min&&S<min&&(hab||S<E)), ok=$i('v44s-ok'), s={A,S};
+  if(antes&&ok&&ok.checked){ s.pacto=true; s.pactoF=gi('v44s-pf')||v4Hoy(); }
+  co.salida=s; v4ActualizarRentasPendientes(co); try{ v18Sync(); }catch(e){} try{ v37Reset(); }catch(e){} let tot=0; try{ tot=v44Calc(co,s).total; }catch(e){}
+  v4Guardar(co,'Salida guardada: '+v4F2(v4FinCobro(co))+(s.pacto?' (pactada)':'')+' · a devolverle en las llaves: '+v4E2(tot)+' €'); closeM('m-v4');
+  try{ v12RefrescarPagos(); }catch(e){} try{ v44Refrescar(); }catch(e){}
+}
+function v44QuitarSalida(coId){ const co=v4Co(coId); if(!co||!confirm('¿Quitar la salida de '+v4Nombres(co)+'?')) return; delete co.salida; v4ActualizarRentasPendientes(co); v4Guardar(co,'Salida quitada'); closeM('m-v4'); try{ v12Generar(); }catch(e){} try{ v12RefrescarPagos(); }catch(e){} try{ v44Refrescar(); }catch(e){} }
+v4AvisoSalida=function(coId){ return v44Salida(coId); };
+// Email de liquidación: con salida pactada no se dice «tal como se comunicó por escrito», sino la fecha del acuerdo
+v4TxtLiquidacionEmail=(function(prev){ return function(co){ let t=prev.apply(this,arguments);
+  try{ const s=co&&co.salida; if(s&&s.pacto){ const f=x=>x.replace(/Tal como se comunicó por escrito el [^,]+, la salida/,'Tal como acordamos el '+v4FL(s.pactoF||s.A)+' (tras su aviso por escrito del '+v4FL(s.A)+'), la salida'); if(typeof t==='string') t=f(t); else if(t&&typeof t.texto==='string') t.texto=f(t.texto); } }catch(e){}
+  return t; }; })(v4TxtLiquidacionEmail);
+
+// ── ITP: un reembolso del contrato que repite el «ITP (modelo 600)» ya apuntado en Pagos no se cobra dos veces ──
+function v44ItpDup(co){ if(!co||!(parseFloat(co.itpImp)>0)) return null; const ids=[co.inqId,co.inqId2].filter(Boolean).map(String), imp=v44R(co.itpImp);
+  return (D.pagos||[]).find(p=>v25EsITP(p)&&ids.includes(String(p.inqId))&&Math.abs(v44R(p.imp)-imp)<0.011&&(!p.coId||p.coId===co.id||(co.ext44&&p.coId===co.ext44.nuevoId)))||null; }
+// La ficha mira ese cargo «ITP (modelo 600)» para decir si el reembolso está cobrado
+v4PagoReembolso=(function(prev){ return function(co){ const own=prev.apply(this,arguments), d=v44ItpDup(co); if(d&&(!own||!v12Pag(own))) return d; return own; }; })(v4PagoReembolso);
+function v44LimpiarItp(){ let n=0; (D.conts||[]).forEach(co=>{ if(!v44ItpDup(co)) return; const a=(D.pagos||[]).length; D.pagos=(D.pagos||[]).filter(p=>!(p.itp&&p.itp.coId===co.id&&!v12Pag(p))); n+=a-D.pagos.length; }); return n; }
+v4PagoReembolsoItp=(function(prev){ return function(co){ if(v44ItpDup(co)){ v44LimpiarItp(); return null; } return prev.apply(this,arguments); }; })(v4PagoReembolsoItp);
+v12Generar=(function(prev){ return function(){ let n=0; try{ n=v44LimpiarItp(); }catch(e){ console.warn('v44 itp',e); } const r=prev.apply(this,arguments); if(n&&!r) saveAndSync(); return r; }; })(v12Generar);
+function v44EsItpDup(p){ if(!p||!p.itp||!p.itp.coId||v12Pag(p)) return false; const co=v4Co(p.itp.coId); return !!(co&&v44ItpDup(co)); }
+v38Pend=(function(prev){ return function(co){ return prev.apply(this,arguments).filter(p=>!v44EsItpDup(p)); }; })(v38Pend);
+v4Liquidacion=(function(prev){ return function(co){ const q=prev.apply(this,arguments);
+  try{ const ot=q.otras.filter(p=>!v44EsItpDup(p)); if(ot.length!==q.otras.length){ q.otras=ot; q.desc=v44R(q.sum.reduce((s,p)=>s+(+p.imp||0),0)+ot.reduce((s,p)=>s+(+p.imp||0),0)+q.ret); q.total=v44R(q.gar-q.desc+q.dev); } }catch(e){}
+  return q; }; })(v4Liquidacion);
+
+// ── 2. Prórroga ──
+function v44ItpBase(co,ini,fin){ let s=0; for(let d=ini; d<=fin; d=fxAdd(d,1)) s+=v4RentaDia(co,d)/v4DiasMes(d.slice(0,7)); return v44R(s); }
+v4ItpCalc=(function(prev){ return function(co){ const r=prev.apply(this,arguments);
+  try{ const pr=v4Prorroga(co); if(r&&pr&&pr.nuevaFin){ const ini=fxAdd(co.fin||r.E,1), b=v44ItpBase(co,ini,pr.nuevaFin); r.pro={base:b, cuota:v4ItpCuota(b), fin:pr.nuevaFin, ini, lim:pr.fecha?v4AddHabilesSeg(pr.fecha,30):''}; } }catch(e){}
+  return r; }; })(v4ItpCalc);
+v4TxtItpCalc=(function(prev){ return function(co){ let t=prev.apply(this,arguments);
+  try{ const c=v4ItpCalc(co); if(c&&c.pro&&typeof t==='string') t=t.replace(/ Con la prórroga hasta el .*$/,' Prórroga del '+v4F2(c.pro.ini)+' al '+v4F2(c.pro.fin)+': otro modelo 600, base '+v4E2(c.pro.base)+' € (sus rentas; arts. 7.1.B y 10.2.e TRLITPAJD) → cuota '+v4E2(c.pro.cuota)+' €'+(c.pro.lim?', como máximo el '+v4F2(c.pro.lim):'')+'.'); }catch(e){}
+  return t; }; })(v4TxtItpCalc);
+function v44Prorrogar(coId){
+  const co=v4Co(coId); if(!co) return; const F=v4F(co), E=v4E(co), hoy=v4Hoy();
+  if(co.ext44){ toast('Este contrato ya terminó: sigue en el contrato nuevo',false); return; }
+  if(v7EsHab(co)){ let an=''; try{ an=v7Aniv(co,1); for(let k=1;k<=6&&an<=hoy;k++) an=v7Aniv(co,k+1); }catch(e){}
+    v4Modal('📅 Prórroga · vivienda habitual','<div style="font-size:12.5px;line-height:1.65;">El contrato de vivienda habitual <strong>se prorroga solo cada año</strong> hasta los 5 años (art. 9.1 LAU): no hay que firmar nada.'+(an?' Próximo aniversario: <strong>'+v4F2(an)+'</strong>.':'')+'<br>El inquilino puede no renovar avisando con 30 días antes del aniversario, o irse desde los 6 meses con 30 días de aviso (art. 11.1). Si se va, usa «🚪 Salida».</div>'); return; }
+  const pr=v4Prorroga(co);
+  if(pr){ const c=v4ItpCalc(co).pro;
+    v4Modal('📅 Prórroga de '+v4Nombres(co),'<div style="font-size:12.5px;line-height:1.65;">✓ Prorrogado hasta el <strong>'+v4F2(pr.nuevaFin)+'</strong> (firmada el '+v4F2(pr.fecha)+').'+(c?'<br>ITP de la prórroga: base '+v4E2(c.base)+' € → cuota '+v4E2(c.cuota)+' €'+(c.lim?', modelo 600 como máximo el '+v4F2(c.lim):'')+'.':'')+'<br>Era la única prórroga: después solo cabe un contrato de vivienda habitual («🔄 Nuevo contrato»).</div>',
+      '<button class="btn btn-danger" onclick="v44QuitarProrroga(\''+coId+'\')">Quitar la prórroga</button>'); return; }
+  const pc=v4PuedeCambio(co);
+  if(!pc.ok){ v4Modal('📅 Prórroga de '+v4Nombres(co),'<div class="alert alert-r" style="display:block;font-size:12px;line-height:1.6;">⛔ '+v4Esc(pc.t)+'</div><div style="font-size:12px;margin-top:8px;line-height:1.6;">Si quiere seguir, lo que cabe es un contrato de vivienda habitual: «🔄 Nuevo contrato con el mismo inquilino».</div>','<button class="btn btn-primary" onclick="closeM(\'m-v4\');v44NuevoContrato(\''+coId+'\')">🔄 Nuevo contrato</button>'); return; }
+  const max12=fxAdd(v4AddM(F,12),-1), def=max12>E?max12:'', f0=hoy<=E?hoy:E;
+  const html='<div style="font-size:12px;color:var(--ink3);margin-bottom:10px;line-height:1.5;">'+v4Esc(v4NombresCompletos(co))+' · '+v4Esc(v4Lugar(co))+' · firmado el '+v4F2(F)+', termina el <strong>'+v4F2(E)+'</strong></div>'
+    +'<div class="fg"><div class="fgrp"><label>Fecha en que firmáis la prórroga</label><input type="date" id="v44p-f" value="'+f0+'" max="'+E+'" oninput="v44ProPintar(\''+coId+'\')"></div>'
+    +'<div class="fgrp"><label>Nueva fecha de fin</label><input type="date" id="v44p-e" value="'+def+'" min="'+fxAdd(E,1)+'" oninput="$i(\'v44p-c\').dataset.manual||($i(\'v44p-c\').value=this.value);v44ProPintar(\''+coId+'\')"></div>'
+    +'<div class="fgrp"><label>Fin de su causa (lo que declara)</label><input type="date" id="v44p-c" value="'+def+'" oninput="this.dataset.manual=\'1\';v44ProPintar(\''+coId+'\')"></div>'
+    +'<div class="fgrp" style="display:flex;align-items:flex-end;"><label class="v44-ck"><input type="checkbox" id="v44p-s" style="width:auto;margin-top:2px;"'+(co.causaSubsiste?' checked':'')+' onchange="v44ProPintar(\''+coId+'\')"> La causa sigue más de 12 meses y está documentada</label></div>'
+    +'<div class="fgrp fgf"><label>Notas (documentación que aporta…)</label><input id="v44p-n"></div></div>'
+    +(max12>E?'<div style="display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 8px;"><button type="button" class="btn btn-ghost btn-xs" onclick="$i(\'v44p-e\').value=\''+max12+'\';if(!$i(\'v44p-c\').dataset.manual)$i(\'v44p-c\').value=\''+max12+'\';v44ProPintar(\''+coId+'\')">12 meses desde la firma: '+v4F2(max12)+'</button></div>':'')
+    +'<div id="v44p-res"></div>';
+  v4Modal('📅 Prorrogar el contrato de '+v4Nombres(co),html,'<button class="btn btn-primary" id="v44p-g" onclick="v44GuardarProrroga(\''+coId+'\')">Guardar la prórroga</button>');
+  v44ProPintar(coId);
+}
+function v44ProVal(co,f,ne,C,subs){ const F=v4F(co), E=v4E(co), err=[], max12=fxAdd(v4AddM(F,12),-1);
+  if(!f) err.push('Indica la fecha de la firma de la prórroga.'); else { if(f>E) err.push('La prórroga tiene que firmarse antes de que termine el contrato ('+v4F2(E)+'): después ya no se puede prorrogar (cláusula 3).'); if(f<F) err.push('La fecha es anterior a la firma del contrato.'); }
+  if(!ne) err.push('Indica la nueva fecha de fin.'); else { if(ne<=E) err.push('La nueva fecha de fin tiene que ser posterior a la actual ('+v4F2(E)+').'); if(ne>max12&&!subs) err.push('Se pasaría de 12 meses en total (como mucho hasta el '+v4F2(max12)+'). Solo se puede si la causa sigue y está documentada (art. 9 bis LAU): márcalo si es así.'); }
+  if(!C) err.push('Indica hasta cuándo dura su causa.'); else if(ne&&C<ne) err.push('La causa tiene que durar al menos hasta la nueva fecha de fin ('+v4F2(ne)+'): si termina antes, la prórroga no cabe.');
+  return err; }
+function v44ProPintar(coId){
+  const co=v4Co(coId), b=$i('v44p-res'); if(!co||!b) return; const f=gi('v44p-f'), ne=gi('v44p-e'), C=gi('v44p-c'), subs=!!($i('v44p-s')&&$i('v44p-s').checked), F=v4F(co), E=v4E(co);
+  const err=v44ProVal(co,f,ne,C,subs);
+  if(err.length){ b.innerHTML='<div class="alert alert-r" style="display:block;font-size:12px;line-height:1.6;">'+err.map(v4Esc).join('<br>')+'</div>'; const g=$i('v44p-g'); if(g) g.disabled=true; return; }
+  const g=$i('v44p-g'); if(g) g.disabled=false; const ini=fxAdd(E,1), base=v44ItpBase(co,ini,ne), cuota=v4ItpCuota(base), lim=v4AddHabilesSeg(f,30), meses=Math.round(v4Diff(F,fxAdd(ne,1))/30.44*10)/10;
+  const op=co.itpOpcion||'';
+  b.innerHTML='<div style="background:var(--bg);border-radius:10px;padding:9px 12px;font-size:12px;line-height:1.65;">'
+    +'✓ Del '+v4F2(ini)+' al '+v4F2(ne)+' · en total desde la firma: '+String(meses).replace('.',',')+' meses.<br>'
+    +'Renta: sigue en '+v4E2(v4RentaDia(co,ini))+' €/mes. Fianza y garantía: siguen las mismas.<br>'
+    +'<strong>ITP de la prórroga</strong> (otro modelo 600): base '+v4E2(base)+' € (sus rentas) → cuota <strong>'+v4E2(cuota)+' €</strong>, como máximo el '+v4F2(lim)+' (30 días hábiles). '+(op==='fran'?'Lo presentas tú y te lo reembolsa en el siguiente pago: al pagarlo, apúntalo en «+ Cobro o cargo suelto» con el concepto «ITP (modelo 600)».':op==='inquilino'?'Lo presenta el inquilino: pídele copia.':'')+'<br>'
+    +(co.gImp==='si'?'Garantía de impago ('+v4Esc(co.gImpEnt||'aseguradora')+'): comunícales la prórroga para que cubra hasta el '+v4F2(ne)+'.<br>':'')
+    +'<span style="color:var(--ink3);">Es la única prórroga posible: después no cabe otra ni otro contrato temporal seguido con esta persona en este piso (art. 9 bis.2 LAU); solo uno de vivienda habitual.</span></div>';
+}
+function v44GuardarProrroga(coId){
+  const co=v4Co(coId); if(!co) return; const f=gi('v44p-f'), ne=gi('v44p-e'), C=gi('v44p-c'), subs=!!($i('v44p-s')&&$i('v44p-s').checked);
+  const err=v44ProVal(co,f,ne,C,subs); if(err.length){ v44ProPintar(coId); return; } const pc=v4PuedeCambio(co); if(!pc.ok){ toast(pc.t,false); return; }
+  const E=v4E(co), ini=fxAdd(E,1), base=v44ItpBase(co,ini,ne);
+  co.cambios=[{tipo:'prorroga', fecha:f, nuevaFin:ne, nota:gi('v44p-n'), v44:{antes:{cFin1:co.cFin1||'', cFin2:co.cFin2||'', causaSubsiste:!!co.causaSubsiste}, ini, base, cuota:v4ItpCuota(base), lim:v4AddHabilesSeg(f,30)}}];
+  if(!co.cFin1||co.cFin1<C) co.cFin1=C; if(co.inqId2&&(!co.cFin2||co.cFin2<C)) co.cFin2=C; if(subs) co.causaSubsiste=true;
+  v4ActualizarRentasPendientes(co); v4Guardar(co,'Prórroga guardada: hasta el '+v4F2(ne)); closeM('m-v4'); try{ v12Generar(); }catch(e){} try{ v12RefrescarPagos(); }catch(e){} try{ v44Refrescar(); }catch(e){}
+}
+function v44QuitarProrroga(coId){ const co=v4Co(coId), pr=co&&v4Prorroga(co); if(!pr||!confirm('¿Quitar la prórroga hasta el '+v4F2(pr.nuevaFin)+'?')) return;
+  const a=pr.v44&&pr.v44.antes; if(a){ co.cFin1=a.cFin1; co.cFin2=a.cFin2; co.causaSubsiste=a.causaSubsiste; }
+  co.cambios=[]; v4ActualizarRentasPendientes(co); v4Guardar(co,'Prórroga quitada'); closeM('m-v4'); try{ v12RefrescarPagos(); }catch(e){} try{ v44Refrescar(); }catch(e){} }
+
+// ── 3. Nuevo contrato con el mismo inquilino ──
+const V44_COPIA=['propId','hab','inqId','inqId2','desde2','ctaId','bizum','ret','wifi1','wifi2','internetAnual','mayor1','mayor2','vivHab','emerg1','emerg2','ceeEntregada','itpOpcion','gOp','gImp','gImpEnt','gImpOk','fotosEntrada','diaPago','sumInq','arrPJ','rentaInfIndice','otraViv1','otraViv2'];
+function v44NuevoContrato(coId){
+  const co=v4Co(coId); if(!co) return; const hoy=v4Hoy(), F=v4F(co), hab=v7EsHab(co);
+  if(co.ext44){ const n=v44Nuevo(co); toast(n?'Ya tiene contrato nuevo desde el '+v4F2(v4F(n)):'Este contrato ya terminó',false); return; }
+  if(co.pisoEntero){ toast('Para el piso entero, usa su ficha',false); return; }
+  const X0=fxAdd(hoy,-1)>=F?fxAdd(hoy,-1):F, mods=v44OptsModelo;
+  const html='<div style="font-size:12px;color:var(--ink3);margin-bottom:8px;line-height:1.5;">'+v4Esc(v4NombresCompletos(co))+' · '+v4Esc(v4Lugar(co))+' · contrato '+(hab?'de vivienda habitual':'temporal')+' del '+v4F2(F)+'</div>'
+    +'<div style="font-size:12px;line-height:1.6;margin-bottom:10px;padding:9px 11px;border-radius:9px;background:var(--bg);">El contrato actual se <strong>extingue por mutuo acuerdo</strong> y firmáis uno nuevo para la misma habitación (p. ej. para pasar de temporal a vivienda habitual y empadronarse). No es una salida: sin llaves ni Anexo II, y la <strong>fianza pasa al nuevo</strong> sin devolverla.</div>'
+    +'<div class="fg"><div class="fgrp"><label>Último día del contrato actual</label><input type="date" id="v44n-x" value="'+X0+'" min="'+F+'" oninput="$i(\'v44n-n\').value=fxAdd(this.value,1);v44NuevoPintar(\''+coId+'\')"></div>'
+    +'<div class="fgrp"><label>Firma del nuevo (empieza ese día)</label><input type="date" id="v44n-n" value="'+fxAdd(X0,1)+'" oninput="v44NuevoPintar(\''+coId+'\')"></div>'
+    +'<div class="fgrp"><label>Tipo del nuevo</label><select id="v44n-t" onchange="v44NuevoTipo(\''+coId+'\')"><option value="habitual">🏠 Vivienda habitual</option><option value="temporal">🧳 Temporal</option></select></div>'
+    +'<div class="fgrp"><label>Modelo firmado</label><select id="v44n-m" onchange="v44NuevoPintar(\''+coId+'\')">'+mods('habitual')+'</select></div>'
+    +'<div class="fgrp"><label>Renta (€/mes)</label><input type="number" step="0.01" id="v44n-r" value="'+v44R(v4RentaDia(co,hoy))+'" oninput="v44NuevoPintar(\''+coId+'\')"></div>'
+    +'<div class="fgrp"><label>Fianza (€)</label><input type="number" step="0.01" id="v44n-f" value="'+v44R(co.f)+'" oninput="v44NuevoPintar(\''+coId+'\')"></div>'
+    +'<div class="fgrp"><label>Garantía adicional (€)</label><input type="number" step="0.01" id="v44n-g" value="'+v44R(co.g)+'" oninput="v44NuevoPintar(\''+coId+'\')"></div>'
+    +'<div class="fgrp v44n-tmp" style="display:none;"><label>Fin del nuevo (temporal)</label><input type="date" id="v44n-e" oninput="v44NuevoPintar(\''+coId+'\')"></div>'
+    +'<div class="fgrp v44n-tmp" style="display:none;"><label>Fin de su causa</label><input type="date" id="v44n-c" oninput="v44NuevoPintar(\''+coId+'\')"></div>'
+    +'<div class="fgrp fgf v44n-tmp" style="display:none;"><label>Causa</label><input id="v44n-k" value="'+v4Esc(co.causa||'')+'"></div></div>'
+    +'<div id="v44n-res"></div>';
+  v4Modal('🔄 Nuevo contrato con '+v4Nombres(co),html,'<button class="btn btn-primary" id="v44n-ok" onclick="v44NuevoGuardar(\''+coId+'\')">Extinguir el actual y crear el nuevo</button>');
+  const ft=document.querySelector('#m-v4 .modal-footer'); if(ft){ ft.style.flexWrap='wrap'; ft.style.rowGap='8px'; }
+  v44NuevoPintar(coId);
+}
+function v44OptsModelo(t){ return (t==='habitual'?V7_MOD_HAB:V7_MOD_TMP).map(m=>'<option value="'+m+'">'+v4Esc(V5_MODELOS[m]||m)+'</option>').join(''); }
+function v44NuevoTipo(coId){ const m=$i('v44n-m'); if(m) m.innerHTML=v44OptsModelo(gi('v44n-t')); v44NuevoPintar(coId); }
+function v44NuevoLeer(){ return {X:gi('v44n-x'), N:gi('v44n-n'), tipo:gi('v44n-t')||'habitual', modelo:gi('v44n-m'), r:v44R(gn('v44n-r')), f:v44R(gn('v44n-f')), g:v44R(gn('v44n-g')), fin:gi('v44n-e'), cFin:gi('v44n-c'), causa:gi('v44n-k')}; }
+function v44NuevoVal(co,o){ const err=[], F=v4F(co), E=v4E(co);
+  if(!o.X||!o.N) err.push('Indica el último día del actual y la firma del nuevo.');
+  else { if(o.X<F) err.push('El último día no puede ser anterior a la firma del actual ('+v4F2(F)+').'); if(o.N<=o.X) err.push('El nuevo tiene que empezar después del último día del actual.'); if(!v7EsHab(co)&&E&&o.X>E) err.push('El actual termina el '+v4F2(E)+': el último día no puede ser posterior.'); }
+  if(!(o.r>0)) err.push('Indica la renta.');
+  if(o.tipo==='temporal'){ const ps=v4PuedeSeguido(co); if(!ps.ok) err.push(ps.t+' Lo que cabe es vivienda habitual.'); if(!o.fin) err.push('Indica el fin del nuevo temporal.'); else if(o.N&&o.fin<=o.N) err.push('El fin tiene que ser posterior a la firma.'); if(!o.cFin) err.push('Indica el fin de su causa.'); else if(o.fin&&o.cFin<o.fin) err.push('La causa tiene que durar al menos hasta el fin del contrato.'); }
+  return err; }
+function v44NuevoPintar(coId){
+  const co=v4Co(coId), b=$i('v44n-res'); if(!co||!b) return; const o=v44NuevoLeer();
+  document.querySelectorAll('.v44n-tmp').forEach(e=>e.style.display=o.tipo==='temporal'?'':'none');
+  const err=v44NuevoVal(co,o), g=$i('v44n-ok'); if(g) g.disabled=!!err.length;
+  if(err.length){ b.innerHTML='<div class="alert alert-r" style="display:block;font-size:12px;line-height:1.6;">'+err.map(v4Esc).join('<br>')+'</div>'; return; }
+  let pl; try{ pl=v44Plan(co,o); }catch(e){ console.warn('v44 plan',e); b.innerHTML=''; return; }
+  const df=v44R(o.f-(+co.f||0)), dg=v44R(o.g-(+co.g||0)), li=[];
+  li.push('El actual termina el <strong>'+v4F2(o.X)+'</strong> y el nuevo ('+(o.tipo==='habitual'?'vivienda habitual':'temporal')+') empieza el <strong>'+v4F2(o.N)+'</strong>'+(o.N!==fxAdd(o.X,1)?' <span style="color:var(--ye);">(la habitación queda sin contrato '+v4Diff(o.X,o.N)+' día'+(v4Diff(o.X,o.N)-1===1?'':'s')+')</span>':'')+'.');
+  if(pl.split) li.push('La renta de '+v4MesNom(pl.split.mes)+' ya cobrada ('+v4E2(pl.split.pagado)+' €) se reparte por días: '+v4E2(pl.split.viejo)+' € del actual y '+v4E2(pl.split.nuevo)+' € del nuevo.');
+  if(pl.meses.length) li.push('Lo ya cobrado de '+pl.meses.map(v4MesNom).join(', ')+' pasa al nuevo.');
+  li.push('Fianza: '+(pl.deps.length?'la de '+v4E2(pl.depImp)+' € pasa al nuevo':'no consta apuntada en Pagos')+(df>0.004?'; falta cobrarle '+v4E2(df)+' € más (se pide con el primer pago)':df<-0.004?'; <span style="color:var(--ye);">la nueva es '+v4E2(-df)+' € menor: devuélvele la diferencia y apúntalo</span>':'')+'.'+(dg>0.004?' Garantía: '+v4E2(dg)+' € más.':''));
+  if(o.tipo==='habitual') li.push('ITP: el del contrato actual no se devuelve (art. 57.5 TRLITPAJD); el de vivienda habitual está exento, pero en Murcia se presenta el 600 con la exención (art. 45.I.B.26). IRPF: la reducción por vivienda habitual (art. 23.2 LIRPF) va desde el '+v4F2(o.N)+'.');
+  else li.push('ITP: el nuevo temporal lleva su propio modelo 600.');
+  li.push('Después puedes completar sus datos (PDF, Anexo I, empadronamiento…) en «✏️ Editar contrato». Se puede deshacer desde la ficha del contrato actual.');
+  b.innerHTML='<div style="background:var(--bg);border-radius:10px;padding:9px 12px;font-size:12px;line-height:1.65;">'+li.map(x=>'<div style="margin:2px 0;">• '+x+'</div>').join('')+'</div>';
+}
+// Qué se va a mover (sin tocar nada)
+function v44Plan(old,o){
+  const tmpOld=Object.assign({},old,{ext44:{fecha:o.X}}), nu={id:'__v44', tipoContrato:o.tipo, modelo:o.modelo, firma:o.N, ini:o.N, fin:o.tipo==='temporal'?o.fin:'', r:o.r, f:o.f, g:o.g, inqId:old.inqId, inqId2:old.inqId2, propId:old.propId, hab:old.hab, v4:true};
+  const NM=o.N.slice(0,7), recs=(D.pagos||[]).filter(p=>p&&v12EsAlq(p)&&p.mes===NM&&v12RecDeCo(p,old,NM)&&v12Pag(p));
+  const pagado=v44R(recs.reduce((s,p)=>s+(+p.imp||0),0)), vDeb=v44R(v4RentaMes(tmpOld,NM)), nDeb=v44R(v4RentaMes(nu,NM));
+  const split=pagado>vDeb+0.004&&nDeb>0?{mes:NM, pagado, viejo:vDeb, nuevo:v44R(Math.min(pagado-vDeb,nDeb)), recs}:null;
+  const mov=(D.pagos||[]).filter(p=>p&&p.mes&&p.mes>NM&&!v12EsDep(p)&&(p.coId===old.id||(v12EsAlq(p)&&v12RecDeCo(p,old,p.mes))));
+  const meses=[...new Set(mov.filter(p=>v12EsAlq(p)&&v12Pag(p)).map(p=>p.mes))].sort();
+  const deps=v37Recs(old).filter(v12EsDep), depImp=v44R(deps.filter(v12Pag).reduce((s,p)=>s+(+p.imp||0),0));
+  return {NM, split, mov, meses, deps, depImp};
+}
+function v44NuevoGuardar(coId){
+  const old=v4Co(coId); if(!old) return; const o=v44NuevoLeer(), err=v44NuevoVal(old,o); if(err.length){ v44NuevoPintar(coId); return; }
+  let nu; try{ nu=v44Novar(old,o); }catch(e){ console.error('v44 novar',e); toast('No se pudo crear el contrato nuevo: '+e.message,false); return; }
+  closeM('m-v4'); toast('🔄 Nuevo contrato '+(o.tipo==='habitual'?'de vivienda habitual':'temporal')+' desde el '+v4F2(o.N)+' · la fianza pasa al nuevo');
+  try{ v12RefrescarPagos(); }catch(e){} try{ v44Refrescar(); }catch(e){} try{ v4Gestionar(nu.id); }catch(e){}
+}
+function v44Novar(old,o){
+  const pl=v44Plan(old,o), ts=new Date().toISOString(), nu={};
+  V44_COPIA.forEach(k=>{ if(old[k]!==undefined) nu[k]=JSON.parse(JSON.stringify(old[k])); });
+  // Wifi en el día de la firma del nuevo
+  (old.wifiCambios||[]).filter(w=>w.fecha&&w.fecha<=o.N).sort((a,b)=>a.fecha.localeCompare(b.fecha)).forEach(w=>{ if(w.p===1) nu.wifi1=!!w.wifi; else nu.wifi2=!!w.wifi; });
+  nu.wifiCambios=[{p:1,fecha:o.N,wifi:!!nu.wifi1}].concat(old.inqId2?[{p:2,fecha:o.N,wifi:!!nu.wifi2}]:[]);
+  Object.assign(nu,{id:uid(), tipoContrato:o.tipo, modelo:o.modelo, firma:o.N, ini:o.N, fin:o.tipo==='temporal'?o.fin:'', r:o.r, f:o.f, g:o.g, n:'', v4:true, primer:false, igualModelo:true, prevSeguidos:0,
+    rentaAnt:v44R(v4RentaDia(old,o.X)), causa:o.tipo==='temporal'?(o.causa||old.causa||''):'', causaTipo1:o.tipo==='temporal'?(old.causaTipo1||''):'', causaTipo2:o.tipo==='temporal'?(old.causaTipo2||''):'',
+    cFin1:o.tipo==='temporal'?o.cFin:'', cFin2:o.tipo==='temporal'&&old.inqId2?o.cFin:'', causaSubsiste:false, prorrogaTacita:false, pisoEntero:false,
+    hechos:{cobroF:ts}, nov44:{de:old.id, fecha:o.N, ts}, _upd:Date.now()});
+  if(o.tipo==='habitual') Object.assign(nu,{padSol1:'',padVol1:'',padSol2:'',padVol2:'',necesidad:'no',necPersona:'',necMotivo:'',renovMismo:false});
+  const P0=v37Partes(old); if(P0.ap>0&&P0.r) nu.resId=P0.r.id;
+  try{ const iv=v5IravVigente(o.N); nu.iravF=iv?iv.valor:''; nu.iravFecha=iv?iv.fecha:''; }catch(e){}
+  D.conts.push(nu);
+  const ext={fecha:o.X, nuevoId:nu.id, firmaNuevo:o.N, tipoNuevo:o.tipo, ts, mov:{ids:[], split:[], ciclos:[], deps:[]}};
+  // Renta del mes del cambio ya cobrada: se reparte por días
+  if(pl.split){ let quedaV=pl.split.viejo, quedaN=pl.split.nuevo;
+    pl.split.recs.slice().sort((a,b)=>(a.con==='Alquiler'?0:1)-(b.con==='Alquiler'?0:1)).forEach(p=>{ const imp=v44R(+p.imp||0);
+      if(quedaV>=imp-0.004){ quedaV=v44R(quedaV-imp); return; }
+      const v=v44R(Math.max(0,quedaV)), n=v44R(Math.min(imp-v,quedaN)); quedaV=0; quedaN=v44R(quedaN-n);
+      if(v<=0.004&&n>=imp-0.004){ ext.mov.ids.push({id:p.id, de:p.coId||''}); p.coId=nu.id; return; }
+      const q=JSON.parse(JSON.stringify(p)); q.id=uid(); q.coId=nu.id; q.imp=n; q.notas='Parte de la renta cobrada el '+v4F2(p.fecha)+' que corresponde al contrato nuevo (desde el '+v4F2(o.N)+')'; q.split44={de:p.id};
+      ext.mov.split.push({orig:p.id, origImp:imp, origCo:p.coId||'', nuevo:q.id}); p.imp=v44R(imp-n); p.coId=p.coId||old.id; D.pagos.push(q); }); }
+  // Lo de los meses siguientes pasa al nuevo
+  pl.mov.forEach(p=>{ ext.mov.ids.push({id:p.id, de:p.coId||''}); p.coId=nu.id; });
+  // Fianza y garantía
+  pl.deps.forEach(p=>{ ext.mov.deps.push({id:p.id, de:p.coId||'', dep:p.dep37?p.dep37.coId:''}); p.coId=nu.id; if(p.dep37) p.dep37=Object.assign({},p.dep37,{coId:nu.id}); });
+  const dF=v44R(o.f-(+old.f||0)), dG=v44R(o.g-(+old.g||0)), M=o.N.slice(0,7);
+  [['fianza',dF,'Fianza'],['garantia',dG,V37_CON.garantia||'Garantía adicional']].forEach(([t,d,con])=>{ if(d>0.004){ const q={id:uid(), inqId:old.inqId, coId:nu.id, con:V37_CON[t]||con, mes:M, imp:d, estado:'pendiente', fecha:'', notas:'Diferencia de '+(t==='fianza'?'fianza':'garantía')+' del contrato nuevo', dep37:{coId:nu.id, tipo:t, bruto:t==='fianza'?o.f:o.g, senal:0}, v44dif:true}; D.pagos.push(q); ext.mov.deps.push({id:q.id, creado:true}); } });
+  // Ciclos de pago de los meses siguientes
+  Object.keys(old.ciclos||{}).filter(m=>m>pl.NM).forEach(m=>{ nu.ciclos=nu.ciclos||{}; nu.ciclos[m]=old.ciclos[m]; delete old.ciclos[m]; ext.mov.ciclos.push(m); });
+  if(old.resId&&nu.resId){ const r=v4Res(old.resId); if(r) ext.resCo=r.coId||''; }
+  old.ext44=ext; old._upd=Date.now();
+  try{ v37Reset(); }catch(e){} try{ _v22Cache=null; }catch(e){}
+  v4ActualizarRentasPendientes(old); v4SincronizarInqs(nu); try{ v12Generar(); }catch(e){ console.warn(e); }
+  saveAndSync(); try{ v4RefrescarAvisos(); }catch(e){}
+  return nu;
+}
+function v44DeshacerNuevo(oldId){
+  const old=v4Co(oldId), e=old&&old.ext44; if(!e) return; const nu=v4Co(e.nuevoId);
+  const extra=nu?[nu.salida?'la salida':'', nu.llaves&&nu.llaves.L?'la entrega de llaves':'', nu.liq38?'la devolución':'', (nu.cambios||[]).length?'una prórroga o anexo':'', (nu.actRenta||[]).length?'una actualización de renta':''].filter(Boolean):[];
+  if(!confirm('¿Deshacer el cambio de contrato? Se borra el contrato nuevo'+(extra.length?' (con '+extra.join(', ')+')':'')+' y todo vuelve al actual.')) return;
+  const nid=e.nuevoId, P=D.pagos||[], byId=new Map(P.map(p=>[p.id,p])), suyos=new Set();
+  // 1) la renta repartida vuelve a ser un solo cobro
+  (e.mov.split||[]).forEach(x=>{ const o=byId.get(x.orig), q=byId.get(x.nuevo); if(o){ o.imp=x.origImp; if(x.origCo) o.coId=x.origCo; else delete o.coId; suyos.add(o.id); } if(q){ q._borrar=true; suyos.add(q.id); } });
+  // 2) lo que se pasó al nuevo vuelve tal cual estaba
+  (e.mov.ids||[]).forEach(x=>{ const p=byId.get(x.id); if(!p) return; if(x.de) p.coId=x.de; else delete p.coId; suyos.add(p.id); });
+  (e.mov.deps||[]).forEach(d=>{ const p=byId.get(d.id); if(!p) return; suyos.add(p.id); if(d.creado){ if(!v12Pag(p)) p._borrar=true; else p.coId=old.id; return; } if(d.de) p.coId=d.de; else delete p.coId; if(p.dep37) p.dep37=Object.assign({},p.dep37,{coId:d.dep||old.id}); });
+  // 3) lo que se apuntó después en el contrato nuevo: las rentas automáticas sin cobrar se quitan; lo demás pasa al actual
+  P.forEach(p=>{ if(p._borrar||suyos.has(p.id)) return;
+    if(p.coId===nid){ if(!v12Pag(p)&&v12EsAlq(p)&&(p.notas==='Auto'||p.v4)) p._borrar=true; else p.coId=old.id; }
+    if(p.dep37&&p.dep37.coId===nid) p.dep37=Object.assign({},p.dep37,{coId:old.id});
+    if(p.rep&&p.rep.coId===nid) p.rep=Object.assign({},p.rep,{coId:old.id}); });
+  D.pagos=P.filter(p=>!p._borrar);
+  if(nu&&nu.ciclos){ old.ciclos=old.ciclos||{}; Object.keys(nu.ciclos).forEach(m=>{ if(!old.ciclos[m]) old.ciclos[m]=nu.ciclos[m]; }); }
+  if(e.resCo!==undefined&&old.resId){ const r=v4Res(old.resId); if(r) r.coId=e.resCo||old.id; }
+  D.conts=D.conts.filter(c=>c.id!==nid); delete old.ext44; old._upd=Date.now();
+  try{ v37Reset(); }catch(x){} try{ _v22Cache=null; }catch(x){}
+  v4SincronizarInqs(old); v4ActualizarRentasPendientes(old); try{ v12Generar(); }catch(x){} saveAndSync(); try{ v4RefrescarAvisos(); }catch(x){}
+  toast('Cambio de contrato deshecho'); try{ closeDrw(); }catch(x){} try{ v12RefrescarPagos(); }catch(x){} try{ v44Refrescar(); }catch(x){}
+}
+// ── Continuidad: el contrato extinguido termina ese día, no tiene salida ni fianza propia, y lo suyo posterior va al nuevo ──
+v4E=(function(prev){ return function(co){ const r=prev.apply(this,arguments); if(co&&co.ext44&&co.ext44.fecha&&(!r||co.ext44.fecha<r)) return co.ext44.fecha; return r; }; })(v4E);
+v4SincronizarInqs=(function(prev){ return function(co){ if(co&&co.ext44&&v44Nuevo(co)) return; return prev.apply(this,arguments); }; })(v4SincronizarInqs);
+// El nuevo hereda el estado del depósito del anterior: sin fianza «prevista» que pedir otra vez (la diferencia, si la hay, es un cobro apuntado)
+v37Sigue=(function(prev){ return function(co){ const v=co&&co.nov44&&v44Viejo(co); if(v&&v.ext44) return prev.call(this,v); return prev.apply(this,arguments); }; })(v37Sigue);
+v37Lineas=(function(prev){ return function(co,M){ if(co&&co.nov44&&v44Viejo(co)) return []; return prev.apply(this,arguments); }; })(v37Lineas);
+v43DepPend=(function(prev){ return function(cos){ return prev.apply(this,arguments).filter(l=>!(l.virtual&&l.co&&l.co.nov44&&v44Viejo(l.co))); }; })(v43DepPend);
+v37Partes=(function(prev){ return function(co){ if(co&&co.ext44&&v44Nuevo(co)) return {f:0,g:0,tot:0,r:null,sen:0,ap:0,sf:0,sg:0,fNet:0,gNet:0,pasa44:true}; return prev.apply(this,arguments); }; })(v37Partes);
+v12RecDeCo=(function(prev){ return function(p,co,M){
+  const m=M||(p&&p.mes)||'';
+  if(p&&p.coId&&co&&p.coId!==co.id&&co.nov44&&co.nov44.de===p.coId){ const v=v4Co(p.coId); if(v&&v.ext44&&m>v44MesExt(v)) return true; }
+  if(p&&p.coId&&co&&p.coId===co.id&&co.ext44&&v44Nuevo(co)&&m>v44MesExt(co)) return false;
+  return prev.apply(this,arguments); }; })(v12RecDeCo);
+v12UnidadKey=(function(prev){ return function(p,M){ const k=prev.apply(this,arguments);
+  if(typeof k==='string'&&k.indexOf('co:')===0){ const c=v4Co(k.slice(3)); if(c&&c.ext44&&(M||p.mes)>v44MesExt(c)){ const n=v44Nuevo(c); if(n) return 'co:'+n.id; } }
+  return k; }; })(v12UnidadKey);
+// Suministros: el tramo del contrato extinguido y el del nuevo son la misma persona seguida: se reparten como una sola
+// (mismas personas-día y mismos céntimos que si no hubiera cambio) y se cobran al contrato que esté en vigor hoy
+function v44Activo(co){ let c=co; for(let k=0;k<4&&c&&c.ext44;k++){ const n=v44Nuevo(c); if(!n||v4F(n)>v4Hoy()) break; c=n; } return c; }
+let _v44Rep=0;
+v4PersonasPiso=(function(prev){ return function(propId){ const out=prev.apply(this,arguments); if(!_v44Rep||!Array.isArray(out)) return out;
+  try{ let ls=out.map(x=>Object.assign({},x,{_ult:x.co})); for(let pass=0;pass<4;pass++){ let cambio=false; const res=[], usado=new Set();
+      ls.forEach((x,i)=>{ if(usado.has(i)) return; const u=x._ult, nu=u&&u.ext44&&v44Nuevo(u);
+        if(nu){ const j=ls.findIndex((y,k)=>k!==i&&!usado.has(k)&&y.co===nu&&String(y.inqId)===String(x.inqId)); if(j>=0&&fxAdd(x.hasta,1)>=ls[j].desde){ const y=ls[j]; usado.add(j); cambio=true;
+          const co=v44Activo(x.co); res.push(Object.assign({},x,{co, n:co===y.co?y.n:x.n, desde:x.desde<y.desde?x.desde:y.desde, hasta:x.hasta>y.hasta?x.hasta:y.hasta, _ult:y.co, v44:true})); return; } }
+        res.push(x); });
+      ls=res; if(!cambio) break; }
+    return ls.map(x=>{ const q=Object.assign({},x); delete q._ult; return q; }); }
+  catch(e){ console.warn('v44 personas',e); return out; } }; })(v4PersonasPiso);
+// Wifi de esa persona en un día del otro tramo: el de su contrato de ese día
+v4WifiEn=(function(prev){ return function(co,n,iso){ try{ if(co&&iso){ const v=co.nov44&&v44Viejo(co); if(v&&v.ext44&&iso<v4F(co)) return prev.call(this,v,n,iso); const nu=co.ext44&&v44Nuevo(co); if(nu&&iso>co.ext44.fecha) return prev.call(this,nu,n,iso); } }catch(e){} return prev.apply(this,arguments); }; })(v4WifiEn);
+v4Reparto=(function(prev){ return function(){ _v44Rep++; let r; try{ r=prev.apply(this,arguments); } finally{ _v44Rep--; }
+  try{ if(r&&r.habs) r.habs.forEach(h=>(h.personas||[]).forEach(p=>{ const c=p&&p.coId&&v4Co(p.coId), a=c&&v44Activo(c); if(a&&a!==c) p.coId=a.id; })); }catch(e){}
+  return r; }; })(v4Reparto);
+v18Destino=(function(prev){ return function(co,inqId,hoy){ const a=co&&co.ext44?v44Activo(co):co; if(a&&a!==co) return prev.call(this,a,inqId,hoy); return prev.apply(this,arguments); }; })(v18Destino);
+v18Linea=(function(prev){ return function(o,c,gr,dest){ const l=prev.apply(this,arguments); try{ const a=gr&&gr.co&&gr.co.ext44&&v44Activo(gr.co); if(a&&a!==gr.co&&l&&l.rep) l.rep.coId=a.id; }catch(e){} return l; }; })(v18Linea);
+v4AlertasContrato=(function(prev){ return function(co,hoy){ let out=prev.apply(this,arguments);
+  try{ if(!co||!Array.isArray(out)) return out;
+    if(co.ext44&&v44Nuevo(co)) out=out.filter(a=>!/^(E|S|C|K)([-+][0-9a-zA-Z]*)?$|^(L24|L1m|ret10|F1m|h-6m|h-pad1|h-pad2|h-5a|h-5a-lim|h-8a-lim)$|^h-act:/.test(a.k||''));
+    const sl=co.salida; if(sl&&sl.pacto&&sl.S) out.forEach(a=>{ if(a.k==='A'){ a.titulo='Confirmar por escrito la salida pactada · '+a.lugar; a.det=a.nom+' avisó el '+v4F2(sl.A)+' y acordasteis el '+v4F2(sl.pactoF||sl.A)+' que se va el '+v4F2(sl.S)+', antes de lo que permite el preaviso: renuncias al resto (art. 1255 CC). Déjalo por escrito (WhatsApp o email) con la fecha. La renta y los suministros se cobran hasta el '+v4F2(sl.S)+'. Desde hoy se puede enseñar la habitación (aviso de 24 h).'; } });
+    if(co.nov44&&v7EsHab(co)){ const H=co.hechos||{}, F=v4F(co), lim=v4AddHabilesSeg(F,30), k='h-600';
+      out.push({k, coId:co.id, fecha:lim, desde:F, titulo:'Modelo 600 del contrato de vivienda habitual (exento, 0 €) · '+v4Lugar(co), det:'El arrendamiento de vivienda habitual está exento (art. 45.I.B.26 TRLITPAJD), pero en Murcia hay que presentar la declaración del 600 con la exención (ATRM). Plazo: 30 días hábiles desde la firma del '+v4F2(F)+', hasta el '+v4F2(lim)+'. Lo presenta '+v4Nombres(co)+' (o tú con su representación): guarda la copia.', tpl:[], tipo:'Recomendado', nivel:'normal', caduca:'', auto:false, hecho:!!H[k], hechoEl:H[k]||'', lugar:v4Lugar(co), nom:v4Nombres(co), propId:co.propId}); }
+    const pr=v4Prorroga(co), x=pr&&pr.v44; if(x&&v4EsTemporal(co)&&!co.ext44){ const H=co.hechos||{}, b=out[0]||{}, nom=v4Nombres(co), lugar=v4Lugar(co), mk=(k,fecha,titulo,det,o)=>Object.assign({k, coId:co.id, fecha, desde:(o&&o.desde)||fecha, titulo, det, tpl:[], tipo:(o&&o.tipo)||'Recomendado', nivel:(o&&o.nivel)||'normal', caduca:'', auto:false, hecho:!!H[k], hechoEl:H[k]||'', lugar, nom, propId:co.propId});
+      if(co.itpOpcion==='fran') out.push(mk('itp-pro',fxAdd(x.lim,-5),'Presentar el modelo 600 de la prórroga de '+nom+' ('+v4E2(x.cuota)+' €) · '+lugar,'Prórroga del '+v4F2(x.ini)+' al '+v4F2(pr.nuevaFin)+': base '+v4E2(x.base)+' € (sus rentas; arts. 7.1.B y 10.2.e TRLITPAJD) → cuota '+v4E2(x.cuota)+' €. Plazo: hasta el '+v4F2(x.lim)+' (30 días hábiles desde la firma de la prórroga). Al pagarlo, apúntalo en «+ Cobro o cargo suelto» con el concepto «ITP (modelo 600)» para que te lo reembolse.',{desde:pr.fecha,tipo:'Obligatorio',nivel:'alto'}));
+      else if(co.itpOpcion==='inquilino') out.push(mk('itp-pro',x.lim,'Pedir a '+nom+' el modelo 600 de la prórroga · '+lugar,'La prórroga lleva su propio ITP ('+v4E2(x.cuota)+' €, base '+v4E2(x.base)+' €), que presenta el inquilino hasta el '+v4F2(x.lim)+'.',{desde:pr.fecha}));
+      if(co.gImp==='si') out.push(mk('seag-pro',pr.fecha,'Comunicar la prórroga a la garantía de impago ('+(co.gImpEnt||'aseguradora')+') · '+lugar,'Para que cubra hasta el '+v4F2(pr.nuevaFin)+'.',{})); } }
+  catch(e){ console.warn('v44 avisos',e); }
+  return out; }; })(v4AlertasContrato);
+
+// ── Ficha del contrato: acciones claras arriba y el cambio de contrato a la vista ──
+v4Gestionar=(function(prev){ return function(coId){ const r=prev.apply(this,arguments);
+  try{ const co=v4Co(coId), c=$i('drw-c'); if(!co||co.pisoEntero||!c) return r;
+    const nu=v44Nuevo(co), vi=v44Viejo(co), first=c.querySelector('.form-section'), hab=v7EsHab(co);
+    let h='';
+    if(nu) h+='<div class="alert alert-g" id="v44-ban" style="display:block;font-size:12px;line-height:1.6;margin-bottom:10px;">🔄 Extinguido por mutuo acuerdo el <strong>'+v4F2(co.ext44.fecha)+'</strong>. Sigue con el contrato '+(v7EsHab(nu)?'de vivienda habitual':'temporal')+' del '+v4F2(v4F(nu))+' (la fianza pasó al nuevo; sin llaves ni Anexo II). <button class="btn btn-secondary btn-xs" onclick="v4Gestionar(\''+nu.id+'\')">Abrir el nuevo</button> <button class="btn btn-ghost btn-xs" onclick="v44DeshacerNuevo(\''+co.id+'\')">Deshacer</button></div>';
+    else { if(vi) h+='<div class="alert alert-g" id="v44-ban" style="display:block;font-size:12px;line-height:1.6;margin-bottom:10px;">🔄 Viene del contrato '+(v7EsHab(vi)?'de vivienda habitual':'temporal')+' del '+v4F2(v4F(vi))+', extinguido por mutuo acuerdo el '+v4F2(vi.ext44.fecha)+' (la fianza pasó a este). <button class="btn btn-ghost btn-xs" onclick="v4Gestionar(\''+vi.id+'\')">Ver el anterior</button></div>';
+      const s=co.salida, fin=v4FinCobro(co);
+      h+='<div id="v44-acc" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">'
+        +'<button class="btn btn-primary btn-sm" onclick="v44Salida(\''+co.id+'\')">🚪 '+(s&&s.S?'Salida: '+v4F2(fin)+(s.pacto?' (pactada)':''):'Registrar salida')+'</button>'
+        +(hab||(s&&s.S&&!v4Prorroga(co))?'':'<button class="btn btn-secondary btn-sm" onclick="v44Prorrogar(\''+co.id+'\')">📅 '+(v4Prorroga(co)?'Prorrogado hasta '+v4F2(v4Prorroga(co).nuevaFin):'Prorrogar')+'</button>')
+        +(s&&s.S?'':'<button class="btn btn-secondary btn-sm" onclick="v44NuevoContrato(\''+co.id+'\')">🔄 Nuevo contrato con el mismo inquilino</button>')+'</div>'; }
+    if(h&&!$i('v44-acc')&&!$i('v44-ban')){ if(first) first.insertAdjacentHTML('beforebegin',h); else c.insertAdjacentHTML('afterbegin',h); }
+    if(nu) c.querySelectorAll('button').forEach(b=>{ if(/🚪 Aviso de salida|🔑 Entrega de llaves|💶 Devolución en la salida|💶 Retención|🔁 Prórroga o anexo|🏁 Terminación/.test(b.textContent)) b.style.display='none'; });
+    c.querySelectorAll('button').forEach(b=>{ if(b.textContent.trim()==='🚪 Aviso de salida') b.textContent='🚪 Salida (elige el día)'; }); }
+  catch(e){ console.warn('v44 ficha',e); }
+  return r; }; })(v4Gestionar);
+
+// ── 4. Próximos fines de contrato (arriba en Habitaciones) ──
+(function(){ if(document.getElementById('v44-css')) return; const s=document.createElement('style'); s.id='v44-css'; s.textContent=
+  '.v44-fines{margin:0 0 14px;padding:14px 16px;container-type:inline-size;}'
+  +'.v44-f{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line);}'
+  +'.v44-f:first-of-type{border-top:0;}'
+  +'.v44-dia{border-radius:10px;text-align:center;padding:6px 2px;line-height:1.1;}'
+  +'.v44-dia b{display:block;font:800 20px \'Syne\',sans-serif;}'
+  +'.v44-dia span{display:block;font:600 10px \'DM Mono\',monospace;text-transform:uppercase;letter-spacing:.5px;}'
+  +'.v44-nom{font-weight:700;font-size:13.5px;overflow-wrap:anywhere;}'
+  +'.v44-sub{font-size:11.5px;color:var(--ink2);margin-top:2px;line-height:1.45;overflow-wrap:anywhere;}'
+  +'.v44-bar{height:5px;border-radius:3px;background:var(--line);margin-top:6px;overflow:hidden;}'
+  +'.v44-bar i{display:block;height:100%;border-radius:3px;}'
+  +'.v44-acc{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;}'
+  +'.v44-tag{display:inline-block;font:600 10px \'DM Mono\',monospace;padding:1px 6px;border-radius:6px;margin-left:6px;vertical-align:1px;text-transform:uppercase;letter-spacing:.4px;}'
+  +'.v44-ck{display:flex!important;gap:8px;align-items:flex-start;text-transform:none!important;letter-spacing:0!important;font:500 12.5px \'DM Sans\',sans-serif!important;color:var(--ink)!important;margin:0!important;cursor:pointer;}'
+  +'@container (max-width:760px){.v44-f{grid-template-columns:54px minmax(0,1fr);row-gap:8px;}.v44-acc{grid-column:2/-1;justify-content:flex-start;}.v44-dia b{font-size:17px;}}'
+  +'@container (max-width:420px){.v44-l{display:none;}.v44-acc{grid-column:1/-1;gap:4px;flex-wrap:nowrap;}.v44-acc .btn{padding:5px 7px;font-size:11px;white-space:nowrap;}.v44-sub{font-size:11px;}}'
+  +'@supports not (container-type:inline-size){@media(max-width:900px){.v44-f{grid-template-columns:54px minmax(0,1fr);}.v44-acc{grid-column:1/-1;justify-content:flex-start;}}@media(max-width:480px){.v44-l{display:none;}}}';
+  document.head.appendChild(s); })();
+// Nombre corto, como se llama al piso: el pueblo si solo hay un piso allí (Molina, Javalí); si hay varios, la calle (Alcalde 25, Santa Ana 19)
+function v44Calle(t){ let a=String(t||'').split(',')[0].replace(/^(C\/|Calle|Avda\.?|Avenida|Pza\.?|Pl\.?|Plaza|Ctra\.?|Cmno\.?|Camino|Paseo|Pº)\s*/i,'').trim(); const w=a.split(/\s+/); if(w.length>3) a=w[0]+' '+w[w.length-1]; return a; }
+function v44PisoCorto(pid){ const p=(D.props||[]).find(x=>x.id==pid); if(!p) return ''; const ps=String(p.nom||'').split(' - ').map(x=>x.trim());
+  if(ps.length>=3){ const pue=ps[1], n=(D.props||[]).filter(x=>{ const q=String(x.nom||'').split(' - '); return q.length>=3&&q[1].trim()===pue; }).length;
+    if(n===1){ const w=pue.split(/\s+/); return /^(San|Santa|Santo|El|La|Las|Los)$/i.test(w[0])&&w[1]?w[0]+' '+w[1]:w[0]; } }
+  return v44Calle(ps[ps.length-1])||p.nom; }
+function v44Fines(pid){
+  const hoy=v4Hoy(), out=[], vh=[];
+  (D.conts||[]).forEach(co=>{ try{
+    if(!co||co.ext44||(pid&&co.propId!=pid)) return; const F=v4F(co); if(!F||F>hoy) return;
+    const L=co.llaves&&co.llaves.L; if(L&&L<hoy) return;
+    const ent=!!co.pisoEntero, gest=v7Gest(co); if(!ent&&!gest) return;
+    const fin=ent?v14Fin(co):v4FinCobro(co); if(!fin) return; if(fin<fxAdd(hoy,-30)) return; if(fin<hoy&&L) return;
+    const hab=!ent&&v7EsHab(co), sv=ent?null:v4SalidaValida(co), t=hab?v7TermHab(co):null;
+    if(hab&&!(sv&&sv.anticipada)&&!(t&&t.efectiva)){ vh.push({co, F, fin:'', hab}); return; }
+    let est='', nota='';
+    if(sv&&sv.anticipada) est='🚪 Se va el '+v4F2(fin)+(sv.pacto?' · pactado':'')+(sv.ok?'':' · cobra hasta aquí: aviso del '+v4F2(sv.A));
+    else if(t&&t.efectiva) est='🏁 '+(V7_TERM[t.tipo]||'Terminación');
+    else if(ent) est='Fin del alquiler del piso entero';
+    else { const pr=v4Prorroga(co); est=pr?'Prorrogado: fin el '+v4F2(fin):'Fin del contrato';
+      const x=v5ExtCausa(co); if(x&&x.activa&&x.fecha===fin) est='Fin de la causa: se extingue el '+v4F2(fin);
+      if(!pr&&!(sv&&sv.S)){ const pc=v4PuedeCambio(co); nota=pc.ok?'¿Se va o sigue? Si sigue, se puede prorrogar una vez.':'Si quiere seguir, solo cabe un contrato de vivienda habitual.'; } }
+    if(L) est+=' · llaves ✓';
+    out.push({co, F, fin, ent, hab, est, nota, dias:v4Diff(hoy,fin)});
+  }catch(e){ console.warn('v44 fines',e); } });
+  out.sort((a,b)=>a.fin.localeCompare(b.fin)); vh.sort((a,b)=>a.F.localeCompare(b.F));
+  return {out, vh};
+}
+function v44Col(d){ return d<=7?['#b91c1c','rgba(220,38,38,.10)']:d<=30?['#b45309','rgba(217,119,6,.13)']:d<=90?['#1d4ed8','rgba(37,99,235,.10)']:['#57534e','rgba(120,113,108,.10)']; }
+let _v44Todos=false;
+function v44HtmlFines(pid){
+  const {out,vh}=v44Fines(pid), hoy=v4Hoy(); if(!out.length&&!vh.length) return '';
+  const cerca=out.filter(x=>x.dias<=120||(x.co.salida&&x.co.salida.S)), resto=out.filter(x=>!cerca.includes(x)), ver=_v44Todos?out:cerca;
+  const fila=x=>{ const co=x.co, [c,bg]=v44Col(x.dias), d=fxDate(x.fin), pct=Math.max(0,Math.min(100,Math.round(v4Diff(x.F,hoy)/Math.max(1,v4Diff(x.F,x.fin))*100)));
+    const cuando=x.dias<0?'hace '+(-x.dias)+' día'+(x.dias===-1?'':'s'):x.dias===0?'hoy':x.dias===1?'mañana':'en '+x.dias+' días';
+    const tipo=x.ent?'Piso entero':x.hab?'Vivienda habitual':'Temporal', lugar=(x.ent?'Piso entero':'H'+v4Esc(v4Hab(co)))+' · '+v4Esc(v44PisoCorto(co.propId));
+    const b=(t,f)=>'<button class="btn btn-ghost btn-xs" onclick="'+f+'">'+t+'</button>';
+    const acc=x.ent?b('⚙️<span class="v44-l"> Ficha</span>','v4Gestionar(\''+co.id+'\')'):b('🚪 Salida','v44Salida(\''+co.id+'\')')+(!x.hab&&!v4Prorroga(co)&&!(co.salida&&co.salida.S)?b('📅 Prorrogar','v44Prorrogar(\''+co.id+'\')'):'')+(!(co.salida&&co.salida.S)?b('🔄 Nuevo<span class="v44-l"> contrato</span>','v44NuevoContrato(\''+co.id+'\')'):'')+b('⚙️<span class="v44-l"> Ficha</span>','v4Gestionar(\''+co.id+'\')');
+    return '<div class="v44-f"><div class="v44-dia" style="background:'+bg+';color:'+c+';"><b>'+d.getDate()+'</b><span>'+V4_MESES[d.getMonth()].slice(0,3)+(d.getFullYear()!==fxDate(hoy).getFullYear()?' '+String(d.getFullYear()).slice(2):'')+'</span></div>'
+      +'<div style="min-width:0;"><div class="v44-nom">'+v4Esc(v4NombresCompletos(co))+'<span class="v44-tag" style="background:'+bg+';color:'+c+';">'+cuando+'</span></div>'
+      +'<div class="v44-sub">'+lugar+' · '+tipo+' · '+v4Esc(x.est)+'</div>'+(x.nota?'<div class="v44-sub" style="color:var(--ink3);">'+v4Esc(x.nota)+'</div>':'')
+      +'<div class="v44-bar" title="Del '+v4F2(x.F)+' al '+v4F2(x.fin)+'"><i style="width:'+pct+'%;background:'+c+';"></i></div></div>'
+      +'<div class="v44-acc">'+acc+'</div></div>'; };
+  const vhH=vh.length?'<details style="margin-top:8px;"><summary style="cursor:pointer;font-size:12px;color:var(--ink2);">🏠 Vivienda habitual sin fecha de fin ('+vh.length+'): se renuevan solos cada año</summary><div style="font-size:11.5px;color:var(--ink3);line-height:1.5;margin:6px 0;">Duran hasta 5 años (art. 9.1 LAU). El inquilino puede irse desde los 6 meses avisando con 30 días (art. 11.1): cuando avise, regístralo con «🚪 Salida» y saldrá arriba.</div>'
+    +vh.map(x=>'<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;padding:5px 0;border-top:1px solid var(--line);"><span style="min-width:0;"><strong>'+v4Esc(v4NombresCompletos(x.co))+'</strong> · H'+v4Esc(v4Hab(x.co))+' · '+v4Esc(v44PisoCorto(x.co.propId))+' · desde el '+v4F2(x.F)+'</span><span>'+'<button class="btn btn-ghost btn-xs" onclick="v44Salida(\''+x.co.id+'\')">🚪 Salida</button> <button class="btn btn-ghost btn-xs" onclick="v4Gestionar(\''+x.co.id+'\')">⚙️ Ficha</button></span></div>').join('')+'</details>':'';
+  return '<div class="card v44-fines" id="v44-fines"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:4px;"><div class="card-title" style="margin:0;">📅 Próximos fines de contrato</div><div style="font-size:11px;color:var(--ink3);">'+(out.length?out.length+' con fecha de fin · el siguiente '+(out[0].dias<=0?'hoy':'en '+out[0].dias+' día'+(out[0].dias===1?'':'s')):'ninguno con fecha de fin')+'</div></div>'
+    +(ver.length?ver.map(fila).join(''):'<div style="font-size:12px;color:var(--ink3);padding:6px 0;">Ninguno en los próximos 4 meses.</div>')
+    +(resto.length?'<button class="btn btn-ghost btn-xs" style="margin-top:6px;" onclick="_v44Todos=!_v44Todos;v44Refrescar()">'+(_v44Todos?'Ver solo los próximos 4 meses':'Ver los '+resto.length+' siguientes')+'</button>':'')+vhH+'</div>';
+}
+function v44Refrescar(){ try{ const s=document.querySelector('.sec.on'); if(s&&s.id==='sec-habs') rHabs(); }catch(e){} }
+rHabs=(function(prev){ return function(){ const r=prev.apply(this,arguments);
+  try{ const pan=$i('habs-panel'); if(pan&&!$i('v44-fines')){ const h=v44HtmlFines(gi('hf')||''); if(h) pan.insertAdjacentHTML('afterbegin',h); } }catch(e){ console.warn('v44 fines',e); }
+  return r; }; })(rHabs);
+RENDERS.habs=rHabs;
+
+// ── Pagos: en la tarjeta del mes de la salida, lo que paga, lo que se le devuelve y el botón ──
+v12HtmlUnidad=(function(prev){ return function(u,M,hoy){ let h=prev.apply(this,arguments);
+  try{ const co=u&&u.co; if(!co||co.liq38||co.ext44||co.pisoEntero||!(co.salida&&co.salida.S)) return h; const fin=v4FinCobro(co); if(!fin||fin.slice(0,7)!==M) return h;
+    const x=v44Calc(co,co.salida), s=co.salida, e=v=>v4E2(v)+'&nbsp;€';
+    h=h.replace(/<div style="font-size:11px;color:#b45309;margin-top:6px;line-height:1\.45;">↩️ A devolver en la entrega de llaves:[^<]*<\/div>/,'');
+    const partes=[(x.devR+x.deuR>0.004?e(x.R.tot)+' de renta'+(x.R.ls.length===1?' ('+v38TxtDias(x.R.ls[0])+')':'')+(x.deuR>0.004?' − '+e(x.deuR)+' que debe':''):''),(x.devF>0.004?e(x.devF)+' de fianza ('+e(x.P.tot)+(x.deuF>0.004?' − '+e(x.deuF)+' de facturas':'')+' − '+e(x.ret)+' retenidos)':'')].filter(Boolean);
+    const box='<div class="v44-pag" style="font-size:11.5px;margin-top:8px;padding:8px 10px;border-radius:9px;background:rgba(217,119,6,.08);border:1px solid rgba(217,119,6,.25);line-height:1.5;">'
+      +'<div>🚪 Sale el <strong>'+v4F2(fin)+'</strong>'+(s.pacto?' (pactado)':'')+': paga '+e(x.renta)+' de renta de '+v4MesNom(M)+'.</div>'
+      +'<div style="margin-top:3px;">↩️ A devolverle en las llaves: <strong>'+e(x.total)+'</strong>'+(partes.length?' = '+partes.join(' + '):'')+'.</div>'
+      +(x.falta>0.004?'<div style="color:var(--rd);margin-top:3px;">La fianza no alcanza: le quedan '+e(x.falta)+' por pagar.</div>':'')
+      +'<button class="btn btn-secondary btn-xs" style="margin-top:6px;" onclick="v38Salida(\''+co.id+'\')">💶 Hacer la devolución</button></div>';
+    h=h.replace(/<\/div>$/,box+'</div>'); }
+  catch(e){ console.warn('v44 tarjeta',e); }
+  return h; }; })(v12HtmlUnidad);
 
 
 </script>
