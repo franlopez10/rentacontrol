@@ -20997,7 +20997,7 @@ async function v26Copias(){
 // ── Descargar una copia completa (las dos partes) a tu dispositivo ──
 function v26DescargarCopia(){
   const leer=k=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } };
-  const o={app:'RentaControl · Gentaury', version:'4.44', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
+  const o={app:'RentaControl · Gentaury', version:'4.45', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
   const blob=new Blob([JSON.stringify(o)],{type:'application/json'}), a=document.createElement('a'), d=new Date();
   a.href=URL.createObjectURL(blob); a.download='rentacontrol_copia_completa_'+d.v12Dia()+'_'+v26Hhmm(d).replace(':','')+'.json'; document.body.appendChild(a); a.click();
   setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(e){} },2000);
@@ -24981,6 +24981,104 @@ v12HtmlUnidad=(function(prev){ return function(u,M,hoy){ let h=prev.apply(this,a
     h=h.replace(/<\/div>$/,box+'</div>'); }
   catch(e){ console.warn('v44 tarjeta',e); }
   return h; }; })(v12HtmlUnidad);
+
+
+// ══════════════════════════════════════════════════════════════
+// v4.45 · Documentos de la devolución en la salida: el Anexo II firmado (escaneado) y el justificante de la devolución
+// ──────────────────────────────────────────────────────────────
+// · En «💶 Devolución en la salida» hay dos zonas: «Anexo II firmado» y «Justificante de la devolución» (transferencia, Bizum o
+//   recibí firmado si es en efectivo). Se suben a tu Google Drive con un nombre claro («Anexo II firmado · Nombre · H2 Alcalde 25 ·
+//   14-12-2026.pdf») y en la app solo queda la referencia. No deja registrar mientras se están subiendo.
+// · El Anexo II queda en la entrega de llaves del contrato; el justificante, en la devolución y en las líneas que salen de la cuenta
+//   (la fianza devuelta y la renta devuelta), así que su 📎 también sale en Cuentas y tarjetas.
+// · Si la devolución ya estaba registrada: «📎» en la ficha (fila «Devolución en la salida») y en el resumen de la devolución,
+//   para adjuntarlos, verlos, cambiarlos o quitarlos (quitarlos de la app no borra el archivo de Drive).
+// · Deshacer la devolución no pierde los PDF: al volver a registrarla salen ya puestos.
+// ══════════════════════════════════════════════════════════════
+const V45_DOC={a2:{lbl:'Anexo II firmado',vacio:'Adjuntar el Anexo II firmado por los dos (escaneado o foto)',nom:'Anexo II firmado'},
+  ju:{lbl:'Justificante de la devolución',vacio:'Adjuntar el justificante (transferencia, Bizum o recibí firmado)',nom:'Justificante devolución'}};
+function v45Get(co,k){ if(!co) return null; if(k==='a2'){ const l=co.llaves||{}; return l.a2Pdf?{d:l.a2Pdf,n:l.a2Name||'anexo-II.pdf'}:null; }
+  const q=co.liq38; if(q&&q.juPdf) return {d:q.juPdf,n:q.juName||'justificante.pdf'}; return null; }
+// Nombre del archivo en Drive: qué es, quién, dónde y cuándo (sin barras)
+function v45NombreArch(co,k,fecha,orig){ const ext=((String(orig||'').match(/\.[A-Za-z0-9]{2,5}$/)||['.pdf'])[0]).toLowerCase(), f=String(fecha||v4Hoy()).split('-').reverse().join('-');
+  return [V45_DOC[k].nom, v4NombresCompletos(co), 'H'+v4Hab(co)+' '+v44PisoCorto(co.propId), f].join(' · ').replace(/[\\/:*?"<>|]+/g,'-')+ext; }
+function v45Zona(pfx,coId,k,x){ const hay=!!(x&&x.d), D0=V45_DOC[k];
+  return '<div class="fgrp fgf"><label>'+D0.lbl+' (PDF o foto)</label><div class="pdf-upload-zone'+(hay?' has-file':'')+'" id="'+pfx+'-zone" onclick="document.getElementById(\''+pfx+'\').click()">'
+    +'<input type="file" id="'+pfx+'" accept=".pdf,image/*" style="display:none;" onchange="v45Subir(\''+pfx+'\',\''+coId+'\',\''+k+'\')">'
+    +'<input type="hidden" id="'+pfx+'-data" value="'+(hay?v4Esc(x.d):'')+'" data-ini="'+(hay?v4Esc(x.d):'')+'"><input type="hidden" id="'+pfx+'-name" value="'+(hay?v4Esc(x.n):'')+'">'
+    +'<span class="pdf-upload-label">📎 '+(hay?'Adjunto: '+v4Esc(x.n)+' (pulsa para cambiarlo)':D0.vacio)+'</span></div></div>'; }
+// Se renombra el archivo elegido antes de subirlo (si el navegador lo permite) y se sube como el resto de adjuntos
+function v45Subir(pfx,coId,k){ const inp=$i(pfx), co=v4Co(coId);
+  try{ const f=inp&&inp.files&&inp.files[0]; if(f&&co&&typeof DataTransfer==='function'&&typeof File==='function'){ const nf=new File([f],v45NombreArch(co,k,gi('v38-f')||(co.liq38&&co.liq38.fecha)||v4Hoy(),f.name),{type:f.type,lastModified:f.lastModified}); const dt=new DataTransfer(); dt.items.add(nf); inp.files=dt.files; } }catch(e){}
+  return handlePdfUpload(pfx,pfx+'-zone',pfx+'-data'); }
+// {ok, d, n}: ok=false si se eligió un archivo que aún se está subiendo (o que no se pudo subir)
+function v45Leer(pfx){ const de=$i(pfx+'-data'), d=de?de.value:'', ini=de?(de.dataset.ini||''):'', inp=$i(pfx), elegido=!!(inp&&inp.files&&inp.files.length);
+  if(elegido&&(d===ini||!/^(drive:|data:)/.test(d))) return {ok:false};
+  if(d&&/^(drive:|data:)/.test(d)) return {ok:true, d, n:gi(pfx+'-name')||'documento.pdf', nuevo:d!==ini};
+  return {ok:true, d:''}; }
+// Poner (o quitar) un documento en el contrato
+function v45Poner(co,k,x){ if(!co) return; const ts=Date.now();
+  if(k==='a2'){ co.llaves=Object.assign({},co.llaves||{}); if(x&&x.d){ co.llaves.a2Pdf=x.d; co.llaves.a2Name=x.n; if(!co.llaves.anexoII){ co.llaves.anexoII=true; if(co.liq38) co.liq38.a2Nuevo=true; } } else { delete co.llaves.a2Pdf; delete co.llaves.a2Name; } }
+  else { const q=co.liq38; if(!q) return; const viejo=q.juPdf;
+    const enRec=r=>{ if(!r) return; if(x&&x.d){ if(!r.pdfData||r.pdfData===viejo){ r.pdfData=x.d; r.pdfName=x.n; r._upd=ts; } } else if(viejo&&r.pdfData===viejo){ delete r.pdfData; delete r.pdfName; r._upd=ts; } };
+    if(q.movId){ const o=v27Mov(q.movId); if(o){ enRec(o.m); o.c._upd=ts; } }
+    (q.devIds||[]).forEach(id=>enRec((D.pagos||[]).find(p=>p.id===id)));
+    if(x&&x.d){ q.juPdf=x.d; q.juName=x.n; co.ju45={d:x.d,n:x.n}; } else { delete q.juPdf; delete q.juName; delete co.ju45; } }
+  co._upd=ts; }
+function v45Btns(co,k){ const x=v45Get(co,k), t=k==='a2'?'Anexo II':'Justificante';
+  return x?'<button class="btn btn-ghost btn-xs" onclick="openPdf(\''+v4Esc(x.d)+'\',\''+v4Esc(x.n).replace(/'/g,'')+'\')">📄 '+t+'</button><button class="btn btn-ghost btn-xs" title="Cambiar o quitar" onclick="v45Adjuntar(\''+co.id+'\',\''+k+'\')">✏️</button>'
+    :'<button class="btn btn-ghost btn-xs" onclick="v45Adjuntar(\''+co.id+'\',\''+k+'\')">📎 '+t+'</button>'; }
+
+// ── «💶 Devolución en la salida»: las dos zonas ──
+v38Salida=(function(prev){ return function(coId){ const r=prev.apply(this,arguments);
+  try{ const co=v4Co(coId), res=$i('v38-res'); if(co&&!co.liq38&&res&&!$i('v45-a2')){
+      const ju=co.ju45&&co.ju45.d?co.ju45:null;
+      res.insertAdjacentHTML('beforebegin','<div class="form-section" style="margin-top:12px;">📄 Documentos (se guardan en tu Google Drive)</div><div class="fg">'+v45Zona('v45-a2',coId,'a2',v45Get(co,'a2'))+v45Zona('v45-ju',coId,'ju',ju)+'</div>'
+        +'<div style="font-size:11px;color:var(--ink3);line-height:1.5;margin:-2px 0 6px;">El Anexo II con la firma de los dos, escaneado (todas sus páginas en un PDF) o en foto. El justificante: la transferencia o el Bizum de la devolución; si es en efectivo, el recibí firmado. Puedes añadirlos también después desde la ficha.</div>'); } }
+  catch(e){ console.warn('v45 devolución',e); }
+  return r; }; })(v38Salida);
+v38Guardar=(function(prev){ return function(coId){ const co=v4Co(coId); if(!co||co.liq38||!$i('v45-a2')) return prev.apply(this,arguments);
+  const a2=v45Leer('v45-a2'), ju=v45Leer('v45-ju');
+  if(!a2.ok||!ju.ok){ toast('El '+(!a2.ok?'Anexo II':'justificante')+' aún se está subiendo (o no se pudo subir): espera un momento o vuelve a elegirlo',false); return; }
+  const r=prev.apply(this,arguments);
+  try{ const c=v4Co(coId); if(c&&c.liq38&&(a2.d||ju.d)){ if(a2.d) v45Poner(c,'a2',a2); if(ju.d) v45Poner(c,'ju',ju); saveAndSync();
+      try{ if($i('drawer')&&$i('drawer').classList.contains('open')) v4Gestionar(coId); }catch(e){} try{ rCtasBanc(); }catch(e){} } }
+  catch(e){ console.warn('v45 guardar',e); }
+  return r; }; })(v38Guardar);
+// Deshacer la devolución: los PDF no se pierden (el Anexo II sigue en la entrega de llaves y el justificante vuelve a salir al registrarla)
+v38Deshacer=(function(prev){ return function(coId){ const co=v4Co(coId), a2=v45Get(co,'a2'), ju=v45Get(co,'ju');
+  const r=prev.apply(this,arguments);
+  try{ const c=v4Co(coId); if(c&&!c.liq38){ let cambio=false; if(a2&&!(c.llaves&&c.llaves.a2Pdf)){ c.llaves=Object.assign({},c.llaves||{},{a2Pdf:a2.d,a2Name:a2.n}); cambio=true; } if(ju){ c.ju45={d:ju.d,n:ju.n}; cambio=true; } if(cambio){ c._upd=Date.now(); saveAndSync(); } } }
+  catch(e){ console.warn('v45 deshacer',e); }
+  return r; }; })(v38Deshacer);
+// Resumen de una devolución registrada: los documentos, con sus botones
+v38VerLiq=(function(prev){ return function(coId){ const r=prev.apply(this,arguments);
+  try{ const co=v4Co(coId), m=document.querySelector('#m-v4-c .modal-footer'); if(co&&co.liq38&&m&&!$i('v45-docs')){
+      const fila=k=>'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 2px;border-bottom:1px dashed var(--line);font-size:12.5px;"><span>'+(v45Get(co,k)?'✓ ':'')+V45_DOC[k].lbl+'</span><span style="display:flex;gap:4px;flex-wrap:wrap;">'+v45Btns(co,k)+'</span></div>';
+      m.insertAdjacentHTML('beforebegin','<div id="v45-docs" style="margin-top:12px;"><div class="form-section" style="margin-top:0;">📄 Documentos</div>'+fila('a2')+fila('ju')+'</div>'); } }
+  catch(e){ console.warn('v45 resumen',e); }
+  return r; }; })(v38VerLiq);
+// Adjuntar, cambiar o quitar después
+function v45Adjuntar(coId,k){ const co=v4Co(coId); if(!co) return; if(k==='ju'&&!co.liq38){ toast('Primero registra la devolución («💶 Devolución en la salida»)',false); return; }
+  const x=v45Get(co,k), q=co.liq38;
+  v4Modal('📎 '+V45_DOC[k].lbl,'<div style="font-size:12px;color:var(--ink3);margin-bottom:10px;line-height:1.5;">'+v4Esc(v4NombresCompletos(co))+' · '+v4Esc(v4Lugar(co))
+      +(q?'<br>Devolución del '+v4F2(q.fecha)+': '+v4E2(q.total)+' €':(co.llaves&&co.llaves.L?'<br>Entrega de llaves del '+v4F2(co.llaves.L):''))+'</div><div class="fg">'+v45Zona('v45-x',coId,k,x)+'</div>'
+      +'<div style="font-size:11px;color:var(--ink3);margin-top:6px;line-height:1.5;">Se guarda en tu Google Drive, en la carpeta de la app'+(k==='ju'?', y su 📎 sale también en los movimientos de la cuenta':'')+'.</div>',
+    (x?'<button class="btn btn-ghost" onclick="v45Quitar(\''+coId+'\',\''+k+'\')">Quitar el PDF</button>':'')+'<button class="btn btn-primary" onclick="v45GuardarAdj(\''+coId+'\',\''+k+'\')">Guardar</button>');
+  const ft=document.querySelector('#m-v4 .modal-footer'); if(ft){ ft.style.flexWrap='wrap'; ft.style.rowGap='8px'; } }
+function v45Tras(coId){ closeM('m-v4'); try{ if($i('drawer')&&$i('drawer').classList.contains('open')) v4Gestionar(coId); }catch(e){} try{ rCtasBanc(); }catch(e){} }
+function v45GuardarAdj(coId,k){ const co=v4Co(coId); if(!co) return; const x=v45Leer('v45-x');
+  if(!x.ok){ toast('El archivo aún se está subiendo (o no se pudo subir): espera un momento o vuelve a elegirlo',false); return; }
+  if(!x.d){ toast('Elige el PDF o la foto',false); return; } if(!x.nuevo){ toast('No has elegido otro archivo: se queda el que había',false); return; }
+  v45Poner(co,k,x); saveAndSync(); toast('📄 '+V45_DOC[k].lbl+' guardado'); v45Tras(coId); }
+function v45Quitar(coId,k){ const co=v4Co(coId); if(!co||!v45Get(co,k)) return; if(typeof confirm==='function'&&!confirm('¿Quitar el PDF de la app? (El archivo sigue en tu Drive.)')) return;
+  v45Poner(co,k,null); saveAndSync(); toast('PDF quitado'); v45Tras(coId); }
+// ── Ficha del contrato: fila «Devolución en la salida» con sus documentos ──
+v4Gestionar=(function(prev){ return function(coId){ const r=prev.apply(this,arguments);
+  try{ const co=v4Co(coId), f=$i('v38-fila'); if(co&&!co.pisoEntero&&!co.ext44&&f&&!$i('v45-fila')&&(co.liq38||(co.llaves&&(co.llaves.L||co.llaves.a2Pdf)))){
+      f.insertAdjacentHTML('afterend','<div id="v45-fila" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;padding:3px 0;"><span style="color:var(--ink3);">Documentos de la salida</span><span style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;">'+v45Btns(co,'a2')+(co.liq38?v45Btns(co,'ju'):'')+'</span></div>'); } }
+  catch(e){ console.warn('v45 ficha',e); }
+  return r; }; })(v4Gestionar);
 
 
 </script>
