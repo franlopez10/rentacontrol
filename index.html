@@ -20997,7 +20997,7 @@ async function v26Copias(){
 // ── Descargar una copia completa (las dos partes) a tu dispositivo ──
 function v26DescargarCopia(){
   const leer=k=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } };
-  const o={app:'RentaControl · Gentaury', version:'4.45', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
+  const o={app:'RentaControl · Gentaury', version:'4.46', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
   const blob=new Blob([JSON.stringify(o)],{type:'application/json'}), a=document.createElement('a'), d=new Date();
   a.href=URL.createObjectURL(blob); a.download='rentacontrol_copia_completa_'+d.v12Dia()+'_'+v26Hhmm(d).replace(':','')+'.json'; document.body.appendChild(a); a.click();
   setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(e){} },2000);
@@ -24885,7 +24885,7 @@ v4Gestionar=(function(prev){ return function(coId){ const r=prev.apply(this,argu
       const s=co.salida, fin=v4FinCobro(co);
       h+='<div id="v44-acc" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">'
         +'<button class="btn btn-primary btn-sm" onclick="v44Salida(\''+co.id+'\')">🚪 '+(s&&s.S?'Salida: '+v4F2(fin)+(s.pacto?' (pactada)':''):'Registrar salida')+'</button>'
-        +(hab||(s&&s.S&&!v4Prorroga(co))?'':'<button class="btn btn-secondary btn-sm" onclick="v44Prorrogar(\''+co.id+'\')">📅 '+(v4Prorroga(co)?'Prorrogado hasta '+v4F2(v4Prorroga(co).nuevaFin):'Prorrogar')+'</button>')
+        +(hab||(s&&s.S&&!v4Prorroga(co))||(!v4Prorroga(co)&&!v4PuedeCambio(co).ok)?'':'<button class="btn btn-secondary btn-sm" onclick="v44Prorrogar(\''+co.id+'\')">📅 '+(v4Prorroga(co)?'Prorrogado hasta '+v4F2(v4Prorroga(co).nuevaFin):'Prorrogar')+'</button>')
         +(s&&s.S?'':'<button class="btn btn-secondary btn-sm" onclick="v44NuevoContrato(\''+co.id+'\')">🔄 Nuevo contrato con el mismo inquilino</button>')+'</div>'; }
     if(h&&!$i('v44-acc')&&!$i('v44-ban')){ if(first) first.insertAdjacentHTML('beforebegin',h); else c.insertAdjacentHTML('afterbegin',h); }
     if(nu) c.querySelectorAll('button').forEach(b=>{ if(/🚪 Aviso de salida|🔑 Entrega de llaves|💶 Devolución en la salida|💶 Retención|🔁 Prórroga o anexo|🏁 Terminación/.test(b.textContent)) b.style.display='none'; });
@@ -24949,7 +24949,7 @@ function v44HtmlFines(pid){
     const cuando=x.dias<0?'hace '+(-x.dias)+' día'+(x.dias===-1?'':'s'):x.dias===0?'hoy':x.dias===1?'mañana':'en '+x.dias+' días';
     const tipo=x.ent?'Piso entero':x.hab?'Vivienda habitual':'Temporal', lugar=(x.ent?'Piso entero':'H'+v4Esc(v4Hab(co)))+' · '+v4Esc(v44PisoCorto(co.propId));
     const b=(t,f)=>'<button class="btn btn-ghost btn-xs" onclick="'+f+'">'+t+'</button>';
-    const acc=x.ent?b('⚙️<span class="v44-l"> Ficha</span>','v4Gestionar(\''+co.id+'\')'):b('🚪 Salida','v44Salida(\''+co.id+'\')')+(!x.hab&&!v4Prorroga(co)&&!(co.salida&&co.salida.S)?b('📅 Prorrogar','v44Prorrogar(\''+co.id+'\')'):'')+(!(co.salida&&co.salida.S)?b('🔄 Nuevo<span class="v44-l"> contrato</span>','v44NuevoContrato(\''+co.id+'\')'):'')+b('⚙️<span class="v44-l"> Ficha</span>','v4Gestionar(\''+co.id+'\')');
+    const acc=x.ent?b('⚙️<span class="v44-l"> Ficha</span>','v4Gestionar(\''+co.id+'\')'):b('🚪 Salida','v44Salida(\''+co.id+'\')')+(!x.hab&&!v4Prorroga(co)&&!(co.salida&&co.salida.S)&&v4PuedeCambio(co).ok?b('📅 Prorrogar','v44Prorrogar(\''+co.id+'\')'):'')+(!(co.salida&&co.salida.S)?b('🔄 Nuevo<span class="v44-l"> contrato</span>','v44NuevoContrato(\''+co.id+'\')'):'')+b('⚙️<span class="v44-l"> Ficha</span>','v4Gestionar(\''+co.id+'\')');
     return '<div class="v44-f"><div class="v44-dia" style="background:'+bg+';color:'+c+';"><b>'+d.getDate()+'</b><span>'+V4_MESES[d.getMonth()].slice(0,3)+(d.getFullYear()!==fxDate(hoy).getFullYear()?' '+String(d.getFullYear()).slice(2):'')+'</span></div>'
       +'<div style="min-width:0;"><div class="v44-nom">'+v4Esc(v4NombresCompletos(co))+'<span class="v44-tag" style="background:'+bg+';color:'+c+';">'+cuando+'</span></div>'
       +'<div class="v44-sub">'+lugar+' · '+tipo+' · '+v4Esc(x.est)+'</div>'+(x.nota?'<div class="v44-sub" style="color:var(--ink3);">'+v4Esc(x.nota)+'</div>':'')
@@ -25078,6 +25078,118 @@ v4Gestionar=(function(prev){ return function(coId){ const r=prev.apply(this,argu
   try{ const co=v4Co(coId), f=$i('v38-fila'); if(co&&!co.pisoEntero&&!co.ext44&&f&&!$i('v45-fila')&&(co.liq38||(co.llaves&&(co.llaves.L||co.llaves.a2Pdf)))){
       f.insertAdjacentHTML('afterend','<div id="v45-fila" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;padding:3px 0;"><span style="color:var(--ink3);">Documentos de la salida</span><span style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;">'+v45Btns(co,'a2')+(co.liq38?v45Btns(co,'ju'):'')+'</span></div>'); } }
   catch(e){ console.warn('v45 ficha',e); }
+  return r; }; })(v4Gestionar);
+
+
+// ══════════════════════════════════════════════════════════════
+// v4.46 · Cambio de habitación a la vista (también en temporales), renta nueva desde otro día e ITP del anexo
+// ──────────────────────────────────────────────────────────────
+// 1. «🔁 Cambio de habitación» en la barra de acciones de la ficha. En vivienda habitual abre su ventana (v4.39); en temporal abre
+//    «🔁 Prórroga o anexo» con «Anexo de cambio de habitación» ya elegido y la habitación en una lista (libre, ocupada o reservada).
+// 2. «Renta nueva desde»: la renta del anexo puede empezar otro día que el cambio (p. ej. el 1 del mes siguiente, si en el mes del
+//    cambio no paga diferencia). Pagos, suministros, IRPF e ITP lo respetan.
+// 3. ITP del anexo (temporal): si la renta sube, la base del contrato aumenta en la diferencia de rentas hasta el fin
+//    (art. 7.1.B, párrafo 2.º, TRLITPAJD) y se liquida como constitución: se calcula en la ventana y avisa del modelo 600 (30 días hábiles).
+// 4. La ventana resume lo que pasa: habitación de antes y nueva, renta y desde cuándo, ITP y que ya no cabe otra prórroga ni anexo.
+// ══════════════════════════════════════════════════════════════
+function v46Desde(x){ return (x&&(x.rentaDesde||x.fecha))||''; }
+// Renta de un día: la del anexo desde su «renta nueva desde» (si no, desde la fecha del anexo) o la de la actualización anual
+v7RentaDiaBase=function(co,iso){
+  const a=(co.cambios||[]).find(x=>x.tipo!=='prorroga'&&parseFloat(x.nuevaRenta)>0&&v46Desde(x)&&v46Desde(x)<=iso);
+  return a?parseFloat(a.nuevaRenta):(parseFloat(co.r)||0); };
+v4RentaDia=function(co,iso){
+  const xs=(co.cambios||[]).filter(x=>x.tipo!=='prorroga'&&parseFloat(x.nuevaRenta)>0&&v46Desde(x)&&v46Desde(x)<=iso).map(x=>({f:v46Desde(x),r:parseFloat(x.nuevaRenta)}))
+    .concat((co.actRenta||[]).filter(a=>a.desde&&a.desde<=iso&&parseFloat(a.renta)>0).map(a=>({f:a.desde,r:parseFloat(a.renta)})));
+  if(!xs.length) return parseFloat(co.r)||0;
+  xs.sort((a,b)=>a.f.localeCompare(b.f)); return xs[xs.length-1].r; };
+// ITP del anexo: base = lo que suben las rentas desde que se aplica la nueva hasta el fin
+function v46ItpAnexo(co,x){ x=x||(co&&(co.cambios||[])[0]); if(!co||!x||x.tipo==='prorroga'||!(parseFloat(x.nuevaRenta)>0)||!v4EsTemporal(co)) return null;
+  const ini=v46Desde(x), E=v4E(co); if(!ini||!E||ini>E) return null; const sin=Object.assign({},co,{cambios:[]}); let b=0;
+  for(let d=ini; d<=E; d=fxAdd(d,1)) b+=Math.max(0,v4RentaDia(Object.assign({},co,{cambios:[x]}),d)-v4RentaDia(sin,d))/v4DiasMes(d.slice(0,7));
+  b=Math.round(b*100)/100; if(b<=0.004) return null; return {base:b, cuota:v4ItpCuota(b), lim:v4AddHabilesSeg(x.fecha,30), ini, fin:E}; }
+function v46PrimeroSig(iso){ return iso?fxAdd(v4AddM(iso.slice(0,7)+'-01',1),0):''; }
+
+// ── «🔁 Prórroga o anexo»: lista de habitaciones, «renta nueva desde» y resumen ──
+v4Cambio=(function(prev){ return function(coId){ const r=prev.apply(this,arguments);
+  try{ const co=v4Co(coId), h=$i('v4x-h'); if(!co||!h||$i('v46-rd')) return r;
+    const p=v4Prop(co), n=parseInt(p&&p.habs)||0, de=String(v4Hab(co));
+    if(n){ const sel=document.createElement('select'); sel.id='v4x-h'; sel.innerHTML=v46Opts(co,gi('v4x-f')||v4Hoy()); h.replaceWith(sel); }
+    const r0=$i('v4x-r'), g=r0&&r0.closest('.fgrp');
+    if(g){ g.querySelector('label').textContent='Renta nueva (€/mes, vacío si no cambia)';
+      g.insertAdjacentHTML('afterend','<div class="fgrp v4x-hab v4x-inc"><label>Renta nueva desde</label><input type="date" id="v46-rd"><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:5px;"><button type="button" class="btn btn-ghost btn-xs" onclick="$i(\'v46-rd\').value=gi(\'v4x-f\');v46Pintar(\''+coId+'\')">El día del cambio</button><button type="button" class="btn btn-ghost btn-xs" onclick="$i(\'v46-rd\').value=v46PrimeroSig(gi(\'v4x-f\'));v46Pintar(\''+coId+'\')">El 1 del mes siguiente</button></div></div>'); }
+    const m=$i('v4x-msg'); if(m) m.insertAdjacentHTML('beforebegin','<div id="v46-res" style="margin-top:6px;"></div>');
+    ['v4x-t','v4x-f','v4x-h','v4x-r','v46-rd','v4x-e'].forEach(id=>{ const e=$i(id); if(e){ e.addEventListener('input',()=>v46Pintar(coId)); e.addEventListener('change',()=>v46Pintar(coId)); } });
+    const f=$i('v4x-f'); if(f) f.addEventListener('change',()=>{ const s=$i('v4x-h'); if(s&&s.tagName==='SELECT'){ const v=s.value; s.innerHTML=v46Opts(co,f.value||v4Hoy()); s.value=v; } });
+    v4CambioCampos(); v46Pintar(coId); }
+  catch(e){ console.warn('v46 anexo',e); }
+  return r; }; })(v4Cambio);
+function v46Opts(co,f){ const p=v4Prop(co), n=parseInt(p&&p.habs)||0, de=String(v39HabEn(co,fxAdd(f,-1))), o=['<option value="">—</option>'];
+  for(let h=1;h<=n;h++){ if(String(h)===de) continue; o.push('<option value="'+h+'">Habitación '+h+' · '+v39TxtHab(co,String(h),f)+'</option>'); } return o.join(''); }
+v4CambioCampos=(function(prev){ return function(){ const r=prev.apply(this,arguments); try{ const c=document.querySelector('#m-v4-c [onclick^="v4GuardarCambio"]'); if(c){ const m=c.getAttribute('onclick').match(/'([^']+)'/); if(m) v46Pintar(m[1]); } }catch(e){} return r; }; })(v4CambioCampos);
+function v46Pintar(coId){ const b=$i('v46-res'), co=v4Co(coId); if(!b||!co) return; const t=gi('v4x-t'), f=gi('v4x-f');
+  if(!(t==='cambio_hab'||t==='combinado'||t==='incorporacion')||!f){ b.innerHTML=''; return; }
+  const nr=gn('v4x-r'), rd=gi('v46-rd')||f, E=v4E(co), li=[];
+  if(t==='cambio_hab'||t==='combinado'){ const a=gi('v4x-h'), de=String(v39HabEn(co,fxAdd(f,-1)));
+    if(a){ const v=v39Validar(co,String(a),f), e=v.err.filter(s=>!/fecha no puede ser futura/.test(s)); if(e.length){ b.innerHTML='<div class="alert alert-r" style="display:block;font-size:11.5px;line-height:1.55;">'+e.map(v4Esc).join('<br>')+'</div>'; return; }
+      li.push('Hasta el '+v4F2(fxAdd(f,-1))+' en la habitación '+v4Esc(de)+'; desde el '+v4F2(f)+' en la <strong>'+v4Esc(a)+'</strong>. La '+v4Esc(de)+' queda libre ese día.'); } }
+  const r0=v4RentaDia(co,fxAdd(rd,-1)||f);
+  if(nr>0){ if(rd<f){ b.innerHTML='<div class="alert alert-r" style="display:block;font-size:11.5px;">La renta nueva no puede empezar antes del cambio ('+v4F2(f)+').</div>'; return; }
+    if(E&&rd>E){ b.innerHTML='<div class="alert alert-r" style="display:block;font-size:11.5px;">La renta nueva no puede empezar después del fin del contrato ('+v4F2(E)+').</div>'; return; }
+    li.push('Renta: '+v4E2(r0)+' € hasta el '+v4F2(fxAdd(rd,-1))+'; <strong>'+v4E2(nr)+' € desde el '+v4F2(rd)+'</strong>'+(rd>f?' (en '+v4MesNom(f.slice(0,7))+' no cambia: no paga diferencia)':rd.slice(8)!=='01'?' ('+v4MesNom(rd.slice(0,7))+' se cobra por días)':'')+'.');
+    const it=v46ItpAnexo(co,{tipo:t,fecha:f,nuevaRenta:nr,rentaDesde:rd});
+    if(it) li.push('ITP del anexo (otro modelo 600): la base sube '+v4E2(it.base)+' € (lo que aumentan las rentas hasta el '+v4F2(it.fin)+'; art. 7.1.B TRLITPAJD) → cuota <strong>'+v4E2(it.cuota)+' €</strong>, como máximo el '+v4F2(it.lim)+'.');
+    else if(nr<r0) li.push('La renta baja: no hay ITP del anexo (no aumenta la base).'); }
+  else li.push('Renta: sigue en '+v4E2(r0)+' €. Fianza, fin y causa: no cambian.');
+  li.push('<span style="color:var(--ink3);">Es el único cambio que admite el contrato: después ya no cabe prórroga ni otro anexo (art. 9 bis.2 LAU).</span>');
+  b.innerHTML='<div style="background:var(--bg);border-radius:10px;padding:9px 12px;font-size:12px;line-height:1.6;">'+li.map(x=>'<div style="margin:2px 0;">• '+x+'</div>').join('')+'</div>'; }
+v4GuardarCambio=(function(prev){ return function(coId){
+  const co=v4Co(coId); if(!co||!$i('v46-rd')) return prev.apply(this,arguments);
+  const t=gi('v4x-t'), f=gi('v4x-f'), nr=gn('v4x-r'), rd=gi('v46-rd'), E=v4E(co);
+  if(nr>0&&rd&&(t==='cambio_hab'||t==='combinado'||t==='incorporacion')){ if(f&&rd<f){ v4Msg('v4x-msg','La renta nueva no puede empezar antes del cambio ('+v4F2(f)+').','r'); return; } if(E&&rd>E){ v4Msg('v4x-msg','La renta nueva no puede empezar después del fin ('+v4F2(E)+').','r'); return; } }
+  const n0=JSON.stringify(co.cambios||[]); const r=prev.apply(this,arguments);
+  try{ const c=v4Co(coId), x=c&&(c.cambios||[])[0]; if(x&&JSON.stringify(c.cambios)!==n0){
+      if(parseFloat(x.nuevaRenta)>0&&rd&&rd!==x.fecha) x.rentaDesde=rd;
+      const it=v46ItpAnexo(c,x); if(it) x.itp46=it; else delete x.itp46;
+      v4ActualizarRentasPendientes(c); c._upd=Date.now(); saveAndSync(); try{ v12Generar(); }catch(e){}
+      try{ if($i('drawer')&&$i('drawer').classList.contains('open')) v4Gestionar(coId); }catch(e){} try{ v44Refrescar(); }catch(e){} } }
+  catch(e){ console.warn('v46 guardar',e); }
+  return r; }; })(v4GuardarCambio);
+// Eliminar el cambio registrado deshaciendo lo que hizo (vuelve a la habitación de antes, quita a quien entró…)
+function v46EliminarCambio(coId){ const co=v4Co(coId), x=co&&(co.cambios||[])[0]; if(!x) return;
+  if(x.tipo==='prorroga'&&x.v44) return v44QuitarProrroga(coId);
+  const vuelve=(x.tipo==='cambio_hab'||x.tipo==='combinado')&&x.habAnterior;
+  if(vuelve){ const occ=v4OcupHab(co.propId,String(x.habAnterior),v4Hoy()).filter(c=>c.id!==co.id); if(occ.length){ toast('La habitación '+x.habAnterior+' ya está ocupada por '+v4Nombres(occ[0])+': no se puede volver',false); return; } }
+  if(typeof confirm==='function'&&!confirm('¿Eliminar el '+(V4_CAMBIO_TXT[x.tipo]||'cambio').toLowerCase()+' del '+v4F2(x.fecha)+'?'+(vuelve?' Vuelve a la habitación '+x.habAnterior+'.':''))) return;
+  if(vuelve) co.hab=String(x.habAnterior);
+  if((x.tipo==='incorporacion'||x.tipo==='combinado')&&x.inqId&&co.inqId2===x.inqId){ delete co.inqId2; delete co.desde2; delete co.cFin2; }
+  if(x.tipo==='salida_arr'){ if(String(x.persona)==='2') delete co.hasta2; else delete co.hasta1; }
+  co.cambios=[]; v4ActualizarRentasPendientes(co); v4Guardar(co,'Cambio eliminado'+(vuelve?': vuelve a la habitación '+x.habAnterior:'')); closeM('m-v4');
+  try{ v12Generar(); }catch(e){} try{ if($i('drawer')&&$i('drawer').classList.contains('open')) v4Gestionar(coId); }catch(e){} try{ v44Refrescar(); }catch(e){} }
+v4Cambio=(function(prev){ return function(coId){ const r=prev.apply(this,arguments);
+  try{ [...document.querySelectorAll('#m-v4-c button')].forEach(b=>{ const o=b.getAttribute('onclick')||''; if(/co\.cambios=\[\]/.test(o)) b.setAttribute('onclick',"v46EliminarCambio('"+coId+"')"); }); }catch(e){}
+  try{ document.querySelectorAll('#m-v4-c .alert').forEach(e=>{ e.style.display='block'; }); }catch(e){}
+  return r; }; })(v4Cambio);
+// Abrir directamente el cambio de habitación
+function v46CambioHab(coId){ const co=v4Co(coId); if(!co) return; if(v7EsHab(co)) return v39CambioHab(coId);
+  v4Cambio(coId); const t=$i('v4x-t'); if(t){ t.value='cambio_hab'; v4CambioCampos(); v46Pintar(coId); const h=document.querySelector('#m-v4-c h2'); if(h) h.textContent='🔁 Cambio de habitación (anexo)'; } }
+
+// ── Avisos: el modelo 600 del anexo ──
+v4AlertasContrato=(function(prev){ return function(co,hoy){ const out=prev.apply(this,arguments);
+  try{ const x=co&&(co.cambios||[])[0], it=x&&v46ItpAnexo(co,x); if(Array.isArray(out)&&it&&!co.ext44){ const H=co.hechos||{}, k='itp-anx', nom=v4Nombres(co), lugar=v4Lugar(co), op=co.itpOpcion||'';
+      const det='Anexo del '+v4F2(x.fecha)+(x.habNueva?' (habitación '+x.habAnterior+' → '+x.habNueva+')':'')+': renta de '+v4E2(x.nuevaRenta)+' € desde el '+v4F2(v46Desde(x))+'. La base del contrato aumenta '+v4E2(it.base)+' € (lo que suben las rentas hasta el '+v4F2(it.fin)+'; art. 7.1.B, párrafo 2.º, TRLITPAJD) → cuota '+v4E2(it.cuota)+' €. Plazo: hasta el '+v4F2(it.lim)+' (30 días hábiles desde el anexo).'+(op==='fran'?' Al pagarlo, apúntalo en «+ Cobro o cargo suelto» con el concepto «ITP (modelo 600)» para que te lo reembolse.':'');
+      out.push({k, coId:co.id, fecha:op==='inquilino'?it.lim:fxAdd(it.lim,-5), desde:x.fecha, titulo:(op==='inquilino'?'Pedir a '+nom+' el modelo 600 del anexo':'Presentar el modelo 600 del anexo de '+nom)+' ('+v4E2(it.cuota)+' €) · '+lugar, det, tpl:[], tipo:op==='inquilino'?'Recomendado':'Obligatorio', nivel:op==='inquilino'?'normal':'alto', caduca:'', auto:false, hecho:!!H[k], hechoEl:H[k]||'', lugar, nom, propId:co.propId}); } }
+  catch(e){ console.warn('v46 avisos',e); }
+  return out; }; })(v4AlertasContrato);
+
+// ── Ficha: botón en la barra de acciones y la renta nueva en la fila del anexo ──
+v4Gestionar=(function(prev){ return function(coId){ const r=prev.apply(this,arguments);
+  try{ const co=v4Co(coId), c=$i('drw-c'), acc=$i('v44-acc'); if(!co||!c) return r;
+    const puede=v7EsHab(co)||v4PuedeCambio(co).ok;
+    if(acc&&!$i('v46-btn')&&puede&&!(co.salida&&co.salida.S)&&!(co.llaves&&co.llaves.L)) acc.insertAdjacentHTML('beforeend','<button class="btn btn-secondary btn-sm" id="v46-btn" onclick="v46CambioHab(\''+co.id+'\')">🔁 Cambio de habitación</button>');
+    const x=(co.cambios||[])[0]; if(x&&x.tipo!=='prorroga'&&!$i('v46-fila')){ const sp=[...c.querySelectorAll('.card span')].find(s=>s.textContent.trim()==='Prórroga o anexo'), val=sp&&sp.nextElementSibling;
+      if(val){ const it=v46ItpAnexo(co,x), t=[]; if(x.habNueva) t.push('H'+v4Esc(x.habAnterior||'?')+' → H'+v4Esc(x.habNueva)); if(parseFloat(x.nuevaRenta)>0) t.push(v4E2(x.nuevaRenta)+' € desde el '+v4F2(v46Desde(x))); if(it) t.push('ITP del anexo '+v4E2(it.cuota)+' €');
+        if(t.length) val.insertAdjacentHTML('beforeend','<div id="v46-fila" style="font-size:11px;color:var(--ink2);margin-top:2px;">'+t.join(' · ')+'</div>'); } } }
+  catch(e){ console.warn('v46 ficha',e); }
   return r; }; })(v4Gestionar);
 
 
