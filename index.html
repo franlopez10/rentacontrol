@@ -20997,7 +20997,7 @@ async function v26Copias(){
 // ── Descargar una copia completa (las dos partes) a tu dispositivo ──
 function v26DescargarCopia(){
   const leer=k=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } };
-  const o={app:'RentaControl · Gentaury', version:'4.46', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
+  const o={app:'RentaControl · Gentaury', version:'4.47', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
   const blob=new Blob([JSON.stringify(o)],{type:'application/json'}), a=document.createElement('a'), d=new Date();
   a.href=URL.createObjectURL(blob); a.download='rentacontrol_copia_completa_'+d.v12Dia()+'_'+v26Hhmm(d).replace(':','')+'.json'; document.body.appendChild(a); a.click();
   setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(e){} },2000);
@@ -25191,6 +25191,134 @@ v4Gestionar=(function(prev){ return function(coId){ const r=prev.apply(this,argu
         if(t.length) val.insertAdjacentHTML('beforeend','<div id="v46-fila" style="font-size:11px;color:var(--ink2);margin-top:2px;">'+t.join(' · ')+'</div>'); } } }
   catch(e){ console.warn('v46 ficha',e); }
   return r; }; })(v4Gestionar);
+
+
+// ══════════════════════════════════════════════════════════════
+// v4.47 · PDF de la prórroga y «Cambiar a vivienda habitual / a temporal» con la extinción y el contrato nuevo en PDF
+// ──────────────────────────────────────────────────────────────
+// 1. «📅 Prorrogar»: zona para la prórroga firmada (PDF o foto). Si ya estaba registrada, la ventana enseña «📄 Anexo» o
+//    «📎 Adjuntar el anexo» para añadirla después.
+// 2. En la ficha, «🏠 Cambiar a vivienda habitual» (si es temporal) o «🧳 Cambiar a temporal» (si es de vivienda habitual): es el
+//    «nuevo contrato con el mismo inquilino» de la v4.44 (extinción por mutuo acuerdo del actual y firma del nuevo), ya con el tipo
+//    elegido y dos zonas: la extinción firmada y el contrato nuevo firmado. Se guardan los dos contratos (el extinguido y el nuevo),
+//    cada uno con sus documentos; en Contratos el antiguo sale como «Extinguido por mutuo acuerdo», no como «sin llaves».
+// 3. De vivienda habitual a temporal: aviso legal (solo si de verdad deja de ser su vivienda habitual; art. 6 LAU y 6.4 CC).
+// ══════════════════════════════════════════════════════════════
+function v47Base(co,que,fecha){ const f=String(fecha||v4Hoy()).split('-').reverse().join('-');
+  return [que, v4NombresCompletos(co), 'H'+v4Hab(co)+' '+v44PisoCorto(co.propId), f].join(' · ').replace(/[\\/:*?"<>|]+/g,'-'); }
+function v47Par(co){ if(!co) return {}; if(co.ext44) return {old:co, nu:v44Nuevo(co)}; if(co.nov44) return {old:v44Viejo(co), nu:co}; return {old:co, nu:null}; }
+function v47TxtTipo(t){ return t==='habitual'?'Contrato de vivienda habitual':'Contrato temporal'; }
+function v47Arch(coId,k){ const co=v4Co(coId); if(!co) return '';
+  if(k==='pro') return v47Base(co,'Prórroga firmada',gi('v44p-f')||((v4Prorroga(co)||{}).fecha));
+  const p=v47Par(co);
+  if(k==='ex') return v47Base(p.old||co,'Extinción por mutuo acuerdo',gi('v44n-x')||(p.old&&p.old.ext44&&p.old.ext44.fecha));
+  if(k==='cn'){ const t=gi('v44n-t')||(p.nu&&p.nu.tipoContrato)||'habitual'; return v47Base(p.nu||co,v47TxtTipo(t),gi('v44n-n')||(p.nu&&v4F(p.nu))); }
+  return ''; }
+function v47Zona(pfx,coId,k,label,vacio,x){ const hay=!!(x&&x.d);
+  return '<div class="fgrp fgf"><label>'+label+'</label><div class="pdf-upload-zone'+(hay?' has-file':'')+'" id="'+pfx+'-zone" onclick="document.getElementById(\''+pfx+'\').click()">'
+    +'<input type="file" id="'+pfx+'" accept=".pdf,image/*" style="display:none;" onchange="v47Subir(\''+pfx+'\',\''+coId+'\',\''+k+'\')">'
+    +'<input type="hidden" id="'+pfx+'-data" value="'+(hay?v4Esc(x.d):'')+'" data-ini="'+(hay?v4Esc(x.d):'')+'"><input type="hidden" id="'+pfx+'-name" value="'+(hay?v4Esc(x.n):'')+'">'
+    +'<span class="pdf-upload-label">📎 '+(hay?'Adjunto: '+v4Esc(x.n)+' (pulsa para cambiarlo)':vacio)+'</span></div></div>'; }
+function v47Subir(pfx,coId,k){ const inp=$i(pfx);
+  try{ const f=inp&&inp.files&&inp.files[0], base=v47Arch(coId,k); if(f&&base&&typeof DataTransfer==='function'&&typeof File==='function'){ const ext=((String(f.name).match(/\.[A-Za-z0-9]{2,5}$/)||['.pdf'])[0]).toLowerCase(); const nf=new File([f],base+ext,{type:f.type,lastModified:f.lastModified}); const dt=new DataTransfer(); dt.items.add(nf); inp.files=dt.files; } }catch(e){}
+  return handlePdfUpload(pfx,pfx+'-zone',pfx+'-data'); }
+function v47AvisoSub(que){ toast((que||'El PDF')+' aún se está subiendo (o no se pudo subir): espera un momento o vuelve a elegirlo',false); }
+function v47Refrescar(coId){ try{ if($i('drawer')&&$i('drawer').classList.contains('open')) v4Gestionar(coId); }catch(e){} try{ const s=document.querySelector('.sec.on'); if(s&&s.id==='sec-contratos') rConts(); }catch(e){} try{ v44Refrescar(); }catch(e){} }
+
+// ── 1. Prórroga: el PDF ──
+v44Prorrogar=(function(prev){ return function(coId){ const r=prev.apply(this,arguments);
+  try{ const co=v4Co(coId), res=$i('v44p-res');
+    if(res&&!$i('v47-p')) res.insertAdjacentHTML('beforebegin','<div class="fg" style="margin-top:2px;">'+v47Zona('v47-p',coId,'pro','Prórroga firmada (PDF o foto)','Adjuntar la prórroga firmada por los dos (escaneada o foto)',null)+'</div>');
+    else if(!res&&co){ const pr=v4Prorroga(co), ft=document.querySelector('#m-v4-c .modal-footer'); if(pr&&ft&&!$i('v47-pb')) ft.insertAdjacentHTML('beforebegin','<div id="v47-pb" style="margin-top:10px;font-size:12px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><span>Prórroga firmada:</span>'+v40Btns(coId,'anexo',0,pr)+'</div>'); } }
+  catch(e){ console.warn('v47 prórroga',e); }
+  return r; }; })(v44Prorrogar);
+v44GuardarProrroga=(function(prev){ return function(coId){ const co=v4Co(coId); if(!co||!$i('v47-p')) return prev.apply(this,arguments);
+  const pdf=v45Leer('v47-p'); if(!pdf.ok){ v47AvisoSub('La prórroga'); return; }
+  const antes=JSON.stringify(co.cambios||[]); const r=prev.apply(this,arguments);
+  try{ const c=v4Co(coId), x=c&&(c.cambios||[])[0]; if(pdf.d&&x&&x.tipo==='prorroga'&&JSON.stringify(c.cambios)!==antes){ x.pdfData=pdf.d; x.pdfName=pdf.n; c._upd=Date.now(); saveAndSync(); v47Refrescar(coId); } }
+  catch(e){ console.warn('v47 prórroga guardar',e); }
+  return r; }; })(v44GuardarProrroga);
+
+// ── 2. Cambiar a vivienda habitual / a temporal ──
+function v47CambiarTipo(coId){ const co=v4Co(coId); if(!co) return; v44NuevoContrato(coId); const t=$i('v44n-t'); if(!t) return;
+  t.value=v7EsHab(co)?'temporal':'habitual'; v44NuevoTipo(coId); }
+function v47Titulo(coId){ const co=v4Co(coId), h=document.querySelector('#m-v4-c h2'), t=gi('v44n-t'); if(!co||!h||!$i('v44n-t')) return;
+  const hab=v7EsHab(co); h.textContent=(!hab&&t==='habitual'?'🏠 Cambiar a vivienda habitual':hab&&t==='temporal'?'🧳 Cambiar a temporal':'🔄 Nuevo contrato')+' · '+v4Nombres(co); }
+v44NuevoContrato=(function(prev){ return function(coId){ const r=prev.apply(this,arguments);
+  try{ const co=v4Co(coId), res=$i('v44n-res'); if(co&&res&&!$i('v47-ex')){ const bk=co.v47bk||{};
+      res.insertAdjacentHTML('beforebegin','<div class="form-section" style="margin-top:10px;">📄 Documentos firmados (se guardan en tu Google Drive)</div><div class="fg">'
+        +v47Zona('v47-ex',coId,'ex','Extinción por mutuo acuerdo (PDF o foto)','Adjuntar la extinción del contrato actual, firmada',bk.ex)
+        +v47Zona('v47-cn',coId,'cn','Contrato nuevo firmado (PDF o foto)','Adjuntar el contrato nuevo, firmado',bk.cn)+'</div>'
+        +'<div style="font-size:11px;color:var(--ink3);line-height:1.5;margin:-2px 0 6px;">Si lo escaneaste todo junto (extinción y contrato en un solo PDF), súbelo en «Contrato nuevo» y deja la extinción vacía. Puedes añadirlos también después desde la ficha.</div>'); }
+    v47Titulo(coId); }
+  catch(e){ console.warn('v47 nuevo',e); }
+  return r; }; })(v44NuevoContrato);
+v44NuevoPintar=(function(prev){ return function(coId){ const r=prev.apply(this,arguments);
+  try{ v47Titulo(coId); const co=v4Co(coId), b=$i('v44n-res'), t=gi('v44n-t');
+    if(co&&b&&v7EsHab(co)&&t==='temporal'&&!$i('v47-aviso')) b.insertAdjacentHTML('afterbegin','<div class="alert alert-y" id="v47-aviso" style="display:block;font-size:11.5px;line-height:1.55;margin-bottom:8px;">⚠️ Solo si de verdad deja de ser su vivienda habitual: tiene otro domicilio y necesita la habitación por un motivo temporal que se pueda acreditar (trabajo, estudios…). Si sigue viviendo aquí, el temporal sería en fraude de ley y se le aplicaría el régimen de vivienda habitual, porque sus derechos no se pueden recortar (art. 6 LAU y art. 6.4 CC). Además, si se empadronó aquí, tendría que darse de baja o cambiar el padrón.</div>'); }
+  catch(e){ console.warn('v47 aviso',e); }
+  return r; }; })(v44NuevoPintar);
+v44NuevoGuardar=(function(prev){ return function(coId){ const co=v4Co(coId); if(!co||!$i('v47-ex')) return prev.apply(this,arguments);
+  const ex=v45Leer('v47-ex'), cn=v45Leer('v47-cn'); if(!ex.ok){ v47AvisoSub('La extinción'); return; } if(!cn.ok){ v47AvisoSub('El contrato nuevo'); return; }
+  const r=prev.apply(this,arguments);
+  try{ const old=v4Co(coId), nu=old&&v44Nuevo(old); if(nu&&(ex.d||cn.d)){
+      if(ex.d){ const x={d:ex.d,n:ex.n}; old.ext44.pdfExt=x; nu.nov44=Object.assign({},nu.nov44,{pdfExt:x}); }
+      if(cn.d){ nu.pdfData=cn.d; nu.pdfName=cn.n; }
+      delete old.v47bk; old._upd=nu._upd=Date.now(); saveAndSync(); try{ v4Gestionar(nu.id); }catch(e){} }
+    else if(nu&&old.v47bk){ delete old.v47bk; saveAndSync(); } }
+  catch(e){ console.warn('v47 nuevo guardar',e); }
+  return r; }; })(v44NuevoGuardar);
+// Deshacer el cambio: los PDF no se pierden (salen ya puestos si se vuelve a hacer)
+v44DeshacerNuevo=(function(prev){ return function(oldId){ const old=v4Co(oldId), e=old&&old.ext44, nu=e&&v44Nuevo(old);
+  const bk={ex:e&&e.pdfExt?e.pdfExt:null, cn:nu&&nu.pdfData?{d:nu.pdfData,n:nu.pdfName||'contrato.pdf'}:null};
+  const r=prev.apply(this,arguments);
+  try{ const c=v4Co(oldId); if(c&&!c.ext44&&(bk.ex||bk.cn)){ c.v47bk=bk; c._upd=Date.now(); saveAndSync(); } }catch(x){ console.warn('v47 deshacer',x); }
+  return r; }; })(v44DeshacerNuevo);
+// Documentos del cambio (para verlos, añadirlos después, cambiarlos o quitarlos)
+function v47Get(co,k){ const p=v47Par(co);
+  if(k==='ex'){ const x=(p.old&&p.old.ext44&&p.old.ext44.pdfExt)||(p.nu&&p.nu.nov44&&p.nu.nov44.pdfExt); return x&&x.d?x:null; }
+  if(k==='cn'){ const n=p.nu; return n&&n.pdfData?{d:n.pdfData,n:n.pdfName||'contrato.pdf'}:null; } return null; }
+function v47Btn(coId,k){ const co=v4Co(coId), x=v47Get(co,k), t=k==='ex'?'Extinción':'Contrato nuevo';
+  return x?'<button class="btn btn-ghost btn-xs" onclick="openPdf(\''+v4Esc(x.d)+'\',\''+v4Esc(x.n).replace(/'/g,'')+'\')">📄 '+t+'</button><button class="btn btn-ghost btn-xs" title="Cambiar o quitar" onclick="v47Adjuntar(\''+coId+'\',\''+k+'\')">✏️</button>'
+    :'<button class="btn btn-ghost btn-xs" onclick="v47Adjuntar(\''+coId+'\',\''+k+'\')">📎 '+t+'</button>'; }
+function v47Poner(co,k,x){ const p=v47Par(co), ts=Date.now();
+  if(k==='ex'){ if(p.old&&p.old.ext44){ if(x) p.old.ext44.pdfExt={d:x.d,n:x.n}; else delete p.old.ext44.pdfExt; p.old._upd=ts; }
+    if(p.nu&&p.nu.nov44){ p.nu.nov44=Object.assign({},p.nu.nov44); if(x) p.nu.nov44.pdfExt={d:x.d,n:x.n}; else delete p.nu.nov44.pdfExt; p.nu._upd=ts; } }
+  if(k==='cn'&&p.nu){ if(x){ p.nu.pdfData=x.d; p.nu.pdfName=x.n; } else { delete p.nu.pdfData; delete p.nu.pdfName; } p.nu._upd=ts; } }
+function v47Adjuntar(coId,k){ const co=v4Co(coId), p=v47Par(co); if(!co||!(p.old&&p.old.ext44&&p.nu)) return; const x=v47Get(co,k);
+  const lbl=k==='ex'?'Extinción por mutuo acuerdo':v47TxtTipo(p.nu.tipoContrato)+' (nuevo)';
+  v4Modal('📎 '+lbl,'<div style="font-size:12px;color:var(--ink3);margin-bottom:10px;line-height:1.5;">'+v4Esc(v4NombresCompletos(co))+' · '+v4Esc(v4Lugar(co))+'<br>Contrato '+(v7EsHab(p.old)?'de vivienda habitual':'temporal')+' extinguido el '+v4F2(p.old.ext44.fecha)+'; '+v47TxtTipo(p.nu.tipoContrato).toLowerCase()+' desde el '+v4F2(v4F(p.nu))+'.</div><div class="fg">'
+      +v47Zona('v47-x',coId,k,lbl+' (PDF o foto)','Adjuntar el documento firmado (escaneado o foto)',x)+'</div><div style="font-size:11px;color:var(--ink3);margin-top:6px;">Se guarda en tu Google Drive, en la carpeta de la app.</div>',
+    (x?'<button class="btn btn-ghost" onclick="v47Quitar(\''+coId+'\',\''+k+'\')">Quitar el PDF</button>':'')+'<button class="btn btn-primary" onclick="v47GuardarAdj(\''+coId+'\',\''+k+'\')">Guardar</button>');
+  const ft=document.querySelector('#m-v4 .modal-footer'); if(ft){ ft.style.flexWrap='wrap'; ft.style.rowGap='8px'; } }
+function v47GuardarAdj(coId,k){ const co=v4Co(coId); if(!co) return; const x=v45Leer('v47-x');
+  if(!x.ok){ v47AvisoSub(); return; } if(!x.d){ toast('Elige el PDF o la foto',false); return; } if(!x.nuevo){ toast('No has elegido otro archivo: se queda el que había',false); return; }
+  v47Poner(co,k,x); saveAndSync(); toast('📄 Guardado'); closeM('m-v4'); v47Refrescar(coId); }
+function v47Quitar(coId,k){ const co=v4Co(coId); if(!co||!v47Get(co,k)) return; if(typeof confirm==='function'&&!confirm('¿Quitar el PDF de la app? (El archivo sigue en tu Drive.)')) return;
+  v47Poner(co,k,null); saveAndSync(); toast('PDF quitado'); closeM('m-v4'); v47Refrescar(coId); }
+
+// ── Ficha: el botón con el nombre claro y los documentos en el rótulo del cambio ──
+v4Gestionar=(function(prev){ return function(coId){ const r=prev.apply(this,arguments);
+  try{ const co=v4Co(coId), c=$i('drw-c'); if(!co||!c) return r;
+    const acc=$i('v44-acc'); if(acc){ const b=[...acc.querySelectorAll('button')].find(x=>/v44NuevoContrato\(/.test(x.getAttribute('onclick')||'')); if(b){ b.textContent=v7EsHab(co)?'🧳 Cambiar a temporal':'🏠 Cambiar a vivienda habitual'; b.setAttribute('onclick',"v47CambiarTipo('"+co.id+"')"); b.title='Extinción por mutuo acuerdo y contrato nuevo con el mismo inquilino'; } }
+    const ban=$i('v44-ban'); if(ban&&!$i('v47-docs')&&(co.ext44||co.nov44)) ban.insertAdjacentHTML('beforeend','<div id="v47-docs" style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-top:6px;"><span style="color:var(--ink3);">Documentos:</span>'+v47Btn(co.id,'ex')+v47Btn(co.id,'cn')+'</div>'); }
+  catch(e){ console.warn('v47 ficha',e); }
+  return r; }; })(v4Gestionar);
+// ── Próximos fines: «🏠 Habitual» en lugar de «🔄 Nuevo» para los temporales ──
+v44HtmlFines=(function(prev){ return function(pid){ let h=prev.apply(this,arguments);
+  try{ if(typeof h==='string') h=h.replace(/onclick="v44NuevoContrato\('([^']+)'\)">🔄 Nuevo<span class="v44-l"> contrato<\/span>/g,(m,id)=>{ const co=v4Co(id); return 'onclick="v47CambiarTipo(\''+id+'\')" title="Extinción por mutuo acuerdo y contrato nuevo">'+(co&&v7EsHab(co)?'🧳<span class="v44-l"> A temporal</span>':'🏠 <span class="v44-l">A </span>habitual'); }); }catch(e){}
+  return h; }; })(v44HtmlFines);
+// ── Contratos: el extinguido no sale como «sin entrega de llaves»; los dos con sus documentos ──
+rConts=(function(prev){ return function(){ const r=prev.apply(this,arguments);
+  try{ (D.conts||[]).forEach(co=>{ if(!co||!(co.ext44||co.nov44)) return; const btn=document.querySelector('#co-list button[onclick="v4Gestionar(\''+co.id+'\')"]'), card=btn&&btn.closest('.card'); if(!card||card.querySelector('.v47-b')) return;
+      const nu=v44Nuevo(co), vi=v44Viejo(co);
+      if(co.ext44&&nu){ const bad=[...card.querySelectorAll('.badge')].find(b=>/Terminado sin entrega de llaves|Termina HOY|Termina en|Vigente|Sin fin/.test(b.textContent)); const html='<span class="badge badge-b v47-b" style="white-space:normal;">🔄 Extinguido por mutuo acuerdo el '+v4F2(co.ext44.fecha)+' · sigue con '+(v7EsHab(nu)?'vivienda habitual':'temporal')+'</span>'; if(bad) bad.outerHTML=html; else card.querySelector('div').insertAdjacentHTML('afterbegin',html);
+        [...card.querySelectorAll('.badge')].forEach(b=>{ if(/Admite 1 prórroga o anexo|Sin prórroga ni anexo/.test(b.textContent)) b.remove(); }); }
+      else if(co.nov44&&vi){ const t=card.querySelector('div[style*="Syne"]'); if(t) t.insertAdjacentHTML('beforeend',' <span class="badge badge-b v47-b" style="white-space:normal;">🔄 Viene del contrato '+(v7EsHab(vi)?'de vivienda habitual':'temporal')+' del '+v4F2(v4F(vi))+'</span>'); }
+      const x=v47Get(co,'ex'); if(x){ const fila=[...card.querySelectorAll('div')].find(d=>d.firstElementChild&&/^🏢/.test(d.firstElementChild.textContent.trim())); if(fila) fila.insertAdjacentHTML('beforeend','<button class="pdf-badge green" onclick="openPdf(\''+v4Esc(x.d)+'\',\''+v4Esc(x.n).replace(/'/g,'')+'\')">📄 Extinción</button>'); } }); }
+  catch(e){ console.warn('v47 contratos',e); }
+  return r; }; })(rConts);
+RENDERS.contratos=rConts;
 
 
 </script>
