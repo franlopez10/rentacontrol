@@ -20997,7 +20997,7 @@ async function v26Copias(){
 // ── Descargar una copia completa (las dos partes) a tu dispositivo ──
 function v26DescargarCopia(){
   const leer=k=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } };
-  const o={app:'RentaControl · Gentaury', version:'4.47', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
+  const o={app:'RentaControl · Gentaury', version:'4.48', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
   const blob=new Blob([JSON.stringify(o)],{type:'application/json'}), a=document.createElement('a'), d=new Date();
   a.href=URL.createObjectURL(blob); a.download='rentacontrol_copia_completa_'+d.v12Dia()+'_'+v26Hhmm(d).replace(':','')+'.json'; document.body.appendChild(a); a.click();
   setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(e){} },2000);
@@ -25319,6 +25319,84 @@ rConts=(function(prev){ return function(){ const r=prev.apply(this,arguments);
   catch(e){ console.warn('v47 contratos',e); }
   return r; }; })(rConts);
 RENDERS.contratos=rConts;
+
+
+// ══════════════════════════════════════════════════════════════
+// v4.48 · El garaje no es una habitación
+// ──────────────────────────────────────────────────────────────
+// · Tipo de inmueble en la ficha de la propiedad: vivienda (por habitaciones o entera), garaje, trastero o local.
+//   Un garaje, trastero o local no tiene habitaciones (habs = 0) y no cuenta en la ocupación, en «libres», en Habitaciones,
+//   en «Ocupación por piso» ni en la cartera. Sigue contando para todo lo demás (valor, IBI, gastos, IRPF, documentos).
+// · Los que ya existen se reconocen por el nombre («Garaje…», «Plaza de garaje…», «Parking…», «Trastero…») y se corrigen
+//   solos, salvo que tengan inquilinos o contratos por habitaciones (entonces no se toca nada).
+// ══════════════════════════════════════════════════════════════
+const V48_TIPOS={vivienda:'🏠 Vivienda', garaje:'🚗 Garaje', trastero:'📦 Trastero', local:'🏪 Local'};
+function v48Auto(p){ const n=String((p&&p.nom)||''); if(/\bgaraj|\bparking\b|plaza de aparcamiento|\bcochera/i.test(n)) return 'garaje'; if(/\btrastero/i.test(n)) return 'trastero'; return 'vivienda'; }
+function v48Tipo(p){ return (p&&V48_TIPOS[p.tipoInm]&&p.tipoInm)||v48Auto(p); }
+function v48EsViv(p){ return v48Tipo(p)==='vivienda'; }
+function v48TieneHabs(pid){ return (D.conts||[]).some(c=>c&&c.propId==pid&&!c.pisoEntero)||(D.inqs||[]).some(i=>i&&i.propId==pid&&i.hab&&i.estado!=='PASADO'); }
+// Deja los no habitables con 0 habitaciones (devuelve si cambió algo)
+let _v48Off=false;
+function v48Norm(){ if(_v48Off) return false; let c=false; (D.props||[]).forEach(p=>{ if(!p) return; const t=v48Tipo(p); if(t==='vivienda') return;
+    if(!p.tipoInm){ if(v48TieneHabs(p.id)) return; p.tipoInm=t; p._upd=Date.now(); c=true; }
+    if((parseInt(p.habs)||0)!==0&&!v48TieneHabs(p.id)){ p.habs=0; p._upd=Date.now(); c=true; } });
+  return c; }
+saveAndSync=(function(prev){ return function(){ try{ v48Norm(); }catch(e){} return prev.apply(this,arguments); }; })(saveAndSync);
+v4Arranque=(function(prev){ return function(){ let c=false; try{ c=v48Norm(); }catch(e){ console.warn('v48',e); } const r=prev.apply(this,arguments); if(c) try{ saveAndSync(); }catch(e){} return r; }; })(v4Arranque);
+v4IrA=(function(prev){ return function(){ try{ if(v48Norm()) saveAndSync(); }catch(e){} return prev.apply(this,arguments); }; })(v4IrA);
+
+// ── Ocupación ──
+v16EstHabs=(function(prev){ return function(p){ const o=prev.apply(this,arguments); try{ if(o&&p) o.tipoInm=v48Tipo(p); }catch(e){} return o; }; })(v16EstHabs);
+v16Totales=(function(prev){ return function(props,iso){ const ps=(props||D.props||[]), viv=ps.filter(v48EsViv), t=prev.call(this,viv,iso); t.otros=ps.length-viv.length; t.otrosTxt=v48TxtOtros(ps.filter(p=>!v48EsViv(p))); return t; }; })(v16Totales);
+function v48TxtOtros(ps){ const n={}; ps.forEach(p=>{ const t=v48Tipo(p); n[t]=(n[t]||0)+1; }); const L={garaje:['garaje','garajes'],trastero:['trastero','trasteros'],local:['local','locales']};
+  return Object.keys(n).map(k=>n[k]+' '+(L[k]?L[k][n[k]===1?0:1]:k)).join(' y '); }
+v16HtmlOcupProp=(function(prev){ return function(o){ if(o&&o.tipoInm&&o.tipoInm!=='vivienda') return '<div style="font-size:11px;color:var(--ink3);margin-bottom:5px;line-height:1.5;">'+V48_TIPOS[o.tipoInm]+' · no tiene habitaciones: no cuenta en la ocupación</div>'; return prev.apply(this,arguments); }; })(v16HtmlOcupProp);
+v16ResumenProps=function(){
+  const b=$i('props-resumen'); if(!b) return; const ps=D.props||[]; if(!ps.length){ b.innerHTML=''; return; } const t=v16Totales(ps);
+  b.innerHTML='<div class="card" style="margin-bottom:14px;padding:12px 16px;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:12.5px;">'
+   +'<span><strong>'+v16Pl(t.pisos,'piso','pisos')+'</strong>'+(t.otros?' y '+v4Esc(t.otrosTxt):'')+' · '+t.conInq+' con inquilinos'+(t.enteros?' ('+v16Pl(t.enteros,'alquilado entero','alquilados enteros')+')':'')+'</span>'
+   +'<span style="color:var(--gn);font-weight:600;">'+v16Pl(t.occ,'habitación ocupada','habitaciones ocupadas')+'</span>'
+   +(t.res?'<span style="color:var(--ye);font-weight:600;">'+v16Pl(t.res,'reservada','reservadas')+'</span>':'')
+   +'<span style="color:var(--ink3);">'+v16Pl(t.libre,'libre','libres')+' de '+t.N+'</span></div>'; };
+v16HtmlDashPisos=(function(prev){ return function(){ const ps=D.props||[]; if(!ps.some(p=>!v48EsViv(p))) return prev.apply(this,arguments);
+  const todo=ps; try{ D.props=ps.filter(v48EsViv); return prev.apply(this,arguments); } finally { D.props=todo; } }; })(v16HtmlDashPisos);
+function v48FixCartera(){ try{ const el=$i('d-cartera'); if(el) (D.props||[]).filter(p=>!v48EsViv(p)).forEach(p=>{ [...el.querySelectorAll('tr')].filter(tr=>tr.textContent.includes(p.nom)).forEach(tr=>{ [...tr.querySelectorAll('td')].forEach(td=>{ if(/^\s*\d+%\s*\d+\/\d+\s*$/.test(td.textContent)) td.innerHTML='<span style="color:var(--ink3);font-size:11px;">'+V48_TIPOS[v48Tipo(p)]+'</span>'; }); }); }); }catch(e){ console.warn('v48 cartera',e); } }
+['v26Cartera','rCartera','v41Poner'].forEach(n=>{ try{ const f=window[n]; if(typeof f==='function') window[n]=function(){ const r=f.apply(this,arguments); v48FixCartera(); return r; }; }catch(e){} });
+// ── Habitaciones: solo viviendas ──
+rHabs=(function(prev){ return function(){ const r=prev.apply(this,arguments);
+  try{ const pan=$i('habs-panel'), fil=gi('hf'), hf=$i('hf'); if(!pan) return r;
+    if(hf) [...hf.options].forEach(o=>{ const p=o.value&&(D.props||[]).find(x=>x.id==o.value); if(p&&!v48EsViv(p)&&o.value!==fil) o.remove(); });
+    const props=fil?(D.props||[]).filter(p=>p.id==fil):(D.props||[]), cards=[...pan.children].filter(e=>e.classList.contains('card')&&e.classList.contains('mb'));
+    if(cards.length===props.length) props.forEach((p,i)=>{ if(!v48EsViv(p)){ if(fil) cards[i].innerHTML='<div style="font-size:13px;color:var(--ink2);">'+V48_TIPOS[v48Tipo(p)]+' <strong>'+v4Esc(p.nom)+'</strong>: no tiene habitaciones.</div>'; else cards[i].remove(); } }); }
+  catch(e){ console.warn('v48 habitaciones',e); }
+  return r; }; })(rHabs);
+RENDERS.habs=rHabs;
+// ── Ficha de la propiedad: tipo de inmueble ──
+function v48PonerSelect(){ const h=$i('pr-h'); if(!h||$i('pr-tipo')) return; const g=h.closest('.fgrp'); if(!g) return;
+  g.insertAdjacentHTML('beforebegin','<div class="fgrp"><label>Tipo de inmueble</label><select id="pr-tipo" onchange="v48TipoForm()">'+Object.keys(V48_TIPOS).map(k=>'<option value="'+k+'">'+V48_TIPOS[k]+(k==='vivienda'?' (por habitaciones o entera)':'')+'</option>').join('')+'</select></div>'); }
+function v48TipoForm(){ const s=$i('pr-tipo'), h=$i('pr-h'); if(!s||!h) return; const viv=s.value==='vivienda', g=h.closest('.fgrp'), lb=g&&g.querySelector('label');
+  h.disabled=!viv; if(!viv) h.value=''; h.placeholder=viv?'5':'—'; if(lb) lb.textContent=viv?'Nº habitaciones *':'Nº habitaciones (no tiene)';
+  ['pr-dorm','pr-capviv','pr-entero','pr-enterofin','pr-runit'].forEach(id=>{ const e=$i(id), g2=e&&e.closest('.fgrp'); if(g2) g2.style.display=viv?'':'none'; });
+  const res=$i('pr-habs-resumen'), fila=res&&res.closest('.fgrp,.form-section,div'); if(fila) fila.style.display=viv?'':'none'; }
+newProp=(function(prev){ return function(){ const r=prev.apply(this,arguments); try{ v48PonerSelect(); $i('pr-tipo').value='vivienda'; v48TipoForm(); }catch(e){} return r; }; })(newProp);
+editProp=(function(prev){ return function(id){ const r=prev.apply(this,arguments); try{ v48PonerSelect(); const p=(D.props||[]).find(x=>x.id==id); $i('pr-tipo').value=v48Tipo(p); v48TipoForm(); }catch(e){} return r; }; })(editProp);
+saveProp=(function(prev){ return function(){ const s=$i('pr-tipo'); if(!s) return prev.apply(this,arguments);
+  const t=s.value||'vivienda', editId=gi('pr-edit-id');
+  if(t!=='vivienda'&&editId&&v48TieneHabs(editId)){ toast('Tiene inquilinos o contratos por habitaciones: no puede ser '+V48_TIPOS[t].replace(/^\S+\s/,'').toLowerCase()+'. Revisa esos contratos primero.',false); return; }
+  if(t==='vivienda'&&!(parseInt(gi('pr-h'))>0)){ toast('Indica el número de habitaciones',false); return; }
+  const h=$i('pr-h'); if(t!=='vivienda'&&h){ h.disabled=false; h.value=''; }
+  const ids=new Set((D.props||[]).map(p=>p.id)); let p=null, r; _v48Off=true; try{ r=prev.apply(this,arguments); } finally { _v48Off=false; }
+  try{ p=editId?(D.props||[]).find(x=>x.id==editId):(D.props||[]).find(x=>!ids.has(x.id));
+    if(p){ p.tipoInm=t; if(t!=='vivienda') p.habs=0; p._upd=Date.now(); saveAndSync(); try{ rProps(); }catch(e){} try{ rHabs(); }catch(e){} } }
+  catch(e){ console.warn('v48 guardar',e); }
+  return r; }; })(saveProp);
+// ── Informes: el garaje sin «Ocu: 0% (0/0)» ──
+rInfs=(function(prev){ return function(){ const r=prev.apply(this,arguments);
+  try{ const sec=$i('sec-informes'); if(sec) (D.props||[]).filter(p=>!v48EsViv(p)).forEach(p=>{ const w=document.createTreeWalker(sec,NodeFilter.SHOW_TEXT); let n; const ns=[]; while((n=w.nextNode())) ns.push(n);
+      ns.forEach(t=>{ if(/Ocu:\s*0%\s*\(0\/0\)/.test(t.nodeValue)){ let e=t.parentElement, ok=false; for(let k=0;k<4&&e;k++,e=e.parentElement){ if(e.textContent.includes(p.nom)){ ok=true; break; } } if(ok) t.nodeValue=t.nodeValue.replace(/Ocu:\s*0%\s*\(0\/0\)/,V48_TIPOS[v48Tipo(p)]); } }); }); }
+  catch(e){ console.warn('v48 informes',e); }
+  return r; }; })(rInfs);
+try{ if(RENDERS.informes) RENDERS.informes=rInfs; }catch(e){}
 
 
 </script>
