@@ -20997,7 +20997,7 @@ async function v26Copias(){
 // ── Descargar una copia completa (las dos partes) a tu dispositivo ──
 function v26DescargarCopia(){
   const leer=k=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } };
-  const o={app:'RentaControl · Gentaury', version:'4.48', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
+  const o={app:'RentaControl · Gentaury', version:'4.49', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
   const blob=new Blob([JSON.stringify(o)],{type:'application/json'}), a=document.createElement('a'), d=new Date();
   a.href=URL.createObjectURL(blob); a.download='rentacontrol_copia_completa_'+d.v12Dia()+'_'+v26Hhmm(d).replace(':','')+'.json'; document.body.appendChild(a); a.click();
   setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(e){} },2000);
@@ -24545,9 +24545,9 @@ function v44Minima(co,A){ try{ const sv=v4SalidaValida(Object.assign({},co,{sali
 function v44Calc(co,s){
   const tmp=Object.assign({},co,{salida:s}), fin=v4FinCobro(tmp), mF=fin.slice(0,7), R=v38DevRenta(tmp), P=v37Partes(tmp);
   const deu=v38Pend(tmp).filter(p=>!(v12EsAlq(p)&&p.mes>mF)).map(p=>{ let imp=v44R(+p.imp||0); if(v12EsAlq(p)&&p.con==='Alquiler'&&(p.notas==='Auto'||p.v4)){ const d=v4RentaMes(tmp,p.mes); if(d>0) imp=Math.min(imp,d); } return {p, imp}; }).filter(x=>x.imp>0.004);
-  let disp=P.tot; const cF=[], resto=[]; deu.forEach(x=>{ if(x.imp<=disp+0.004){ cF.push(x); disp=v44R(disp-x.imp); } else resto.push(x); });
+  const a49=v49Reparte(deu,P.tot), disp=a49.disp, cF=a49.cub.map(x=>({p:x.p,imp:x.paga})), resto=a49.rest.map(x=>({p:x.p,imp:x.falta}));
   const ret0=v44R((parseFloat(co.ret)||100)*v4NumPersonas(tmp,fin)), ret=v44R(Math.max(0,Math.min(ret0,disp))), devF=v44R(disp-ret);
-  let devR=R.tot; const cR=[], quedan=[]; resto.forEach(x=>{ if(x.imp<=devR+0.004){ cR.push(x); devR=v44R(devR-x.imp); } else quedan.push(x); });
+  const b49=v49Reparte(resto,R.tot), devR=b49.disp, cR=b49.cub.map(x=>({p:x.p,imp:x.paga})), quedan=b49.rest.map(x=>({p:x.p,imp:x.falta}));
   const sum=a=>v44R(a.reduce((s,x)=>s+x.imp,0)); let x37={falta:0,sigue:false}; try{ x37=v37Dep(tmp,v4Hoy()); }catch(e){}
   return {tmp, fin, mF, renta:v4RentaMes(tmp,mF), R, P, deu, cF, cR, quedan, deuF:sum(cF), deuR:sum(cR), falta:sum(quedan), ret, devF, devR, total:v44R(devF+devR), x37};
 }
@@ -25397,6 +25397,249 @@ rInfs=(function(prev){ return function(){ const r=prev.apply(this,arguments);
   catch(e){ console.warn('v48 informes',e); }
   return r; }; })(rInfs);
 try{ if(RENDERS.informes) RENDERS.informes=rInfs; }catch(e){}
+
+
+// ══════════════════════════════════════════════════════════════
+// v4.49 · La retención de la fianza, clara de principio a fin (Pagos, ficha y cuentas)
+// ──────────────────────────────────────────────────────────────
+// 1. Lo que se descontó de la fianza el día de la salida sale en la tarjeta del mes de la salida (antes, en la del mes siguiente
+//    como «Cobrado»), y dice «descontado de su fianza»: ya se restó de lo que se le devolvió, no sale de la retención.
+// 2. Pagos: arriba, «🔒 Fianzas retenidas por devolver» (cualquier mes) y, en su tarjeta, cuánto se retiene, qué facturas han
+//    llegado después, cuáles faltan, cuánto hay que devolver y hasta cuándo (1 mes desde las llaves, art. 36.4 LAU).
+// 3. «💶 Retención»: cuenta completa, facturas que faltan (con la estimación del contrato: última factura prorrateada por días y
+//    repartida por personas-día), fecha, forma de pago, cuenta de la que sale y justificante en PDF. El justificante va también
+//    al movimiento de la cuenta. Email (plantilla 11) y WhatsApp (plantilla 5) con las cifras ya puestas. Se puede deshacer.
+// 4. Si lo que debe pasa de lo retenido (o de la fianza, en la salida), se aplica todo lo que hay y solo queda pendiente la
+//    diferencia (antes se devolvía lo retenido y se reclamaba la factura entera).
+// ══════════════════════════════════════════════════════════════
+function v49P(id){ return (D.pagos||[]).find(p=>p.id===id); }
+function v49Act(co){ return !!(co&&co.liq38&&(+co.liq38.ret||0)>0.004&&!(co.retencion&&(co.retencion.v38||co.retencion.liquidada))); }
+function v49Lim(co){ const L=(co.llaves&&co.llaves.L)||(co.liq38&&co.liq38.fecha)||''; return L?v4AddM(L,1):''; }
+function v49Lista(xs){ return xs.length<2?xs.join(''):xs.slice(0,-1).join(', ')+' y '+xs[xs.length-1]; }
+// Reparte lo que hay entre lo que se debe, por orden: lo que no cabe entero se paga hasta donde llega y queda la diferencia
+function v49Reparte(items,hay){ let disp=v44R(hay); const cub=[], rest=[];
+  items.forEach(x=>{ const imp=v44R(x.imp); if(!(imp>0.004)) return;
+    if(imp<=disp+0.004){ cub.push(Object.assign({},x,{imp,paga:imp,falta:0})); disp=v44R(Math.max(0,disp-imp)); }
+    else if(disp>0.004){ const y=Object.assign({},x,{imp,paga:disp,falta:v44R(imp-disp)}); cub.push(y); rest.push(y); disp=0; }
+    else rest.push(Object.assign({},x,{imp,paga:0,falta:imp})); });
+  return {cub, rest, disp}; }
+
+// ── Mes de la tarjeta: el de la salida (o el de la liquidación), no el mes siguiente ──
+function v49Mes(p,M){ if(!p||!p.mes||!M||p.mes<=M||v12EsAlq(p)||!v12Pag(p)) return false; p.mes49=p.mes; p.mes=M; p._upd=Date.now(); return true; }
+function v49Norm(){ let c=false; (D.conts||[]).forEach(co=>{ if(!co) return; const q=co.liq38, v=co.retencion&&co.retencion.v38;
+    if(q&&q.fecha) (q.cubF||[]).concat(q.cubR||[]).forEach(id=>{ if(v49Mes(v49P(id),q.fecha.slice(0,7))) c=true; });
+    if(v&&v.fecha) (v.cub||[]).forEach(id=>{ if(v49Mes(v49P(id),v.fecha.slice(0,7))) c=true; }); });
+  return c; }
+saveAndSync=(function(prev){ return function(){ try{ v49Norm(); }catch(e){} return prev.apply(this,arguments); }; })(saveAndSync);
+v4Arranque=(function(prev){ return function(){ let c=false; try{ c=v49Norm(); }catch(e){ console.warn('v49',e); } const r=prev.apply(this,arguments); if(c) try{ saveAndSync(); }catch(e){} return r; }; })(v4Arranque);
+v4IrA=(function(prev){ return function(){ try{ if(v49Norm()) saveAndSync(); }catch(e){} return prev.apply(this,arguments); }; })(v4IrA);
+// Una factura que llega después de la salida va siempre al mes límite de la retención (antes saltaba al mes siguiente cada mes)
+v18Destino=(function(prev){ return function(co,inqId,hoy){ const r=prev.apply(this,arguments); if(r&&r.liq&&!r.omitir&&v49Act(co)){ const l=v49Lim(co); if(l) return Object.assign({},r,{mes:l.slice(0,7)}); } return r; }; })(v18Destino);
+
+// ── Salida: si la fianza no llega para una deuda entera, se paga lo que cabe y queda la diferencia ──
+v38Calc=function(co,o){
+  const P=v37Partes(co), gar=P.tot, R=v38DevRenta(co), deu=v38Pend(co).filter(p=>o.sel.has(String(p.id))).map(p=>({p,imp:+p.imp||0}));
+  const a=v49Reparte(deu,gar), ret=v12R2(Math.max(0,Math.min(o.ret,a.disp))), devF=v12R2(a.disp-ret);
+  const resto=a.rest.map(x=>({p:x.p,imp:x.falta,trozo:x.paga>0.004})), b=o.comp?v49Reparte(resto,R.tot):{cub:[],rest:resto.map(x=>Object.assign({},x,{paga:0,falta:x.imp})),disp:R.tot};
+  const ver=(x,imp)=>Math.abs(imp-(+x.p.imp||0))<0.005?x.p:Object.assign({},x.p,{imp:v12R2(imp),trozo49:true});
+  const sum=(xs,k)=>v12R2(xs.reduce((s,x)=>s+x[k],0)), pa=a.cub.find(x=>x.falta>0.004), pb=b.cub.find(x=>x.falta>0.004&&!x.trozo);
+  return {P, gar, R, cF:a.cub.map(x=>ver(x,x.paga)), cR:b.cub.map(x=>ver(x,x.paga)), quedan:b.rest.map(x=>ver(x,x.falta)), deuF:sum(a.cub,'paga'), deuR:sum(b.cub,'paga'), falta:sum(b.rest,'falta'),
+    ret, devF, devR:b.disp, total:v12R2(devF+b.disp), parte:pa?{p:pa.p,paga:pa.paga}:pb?{p:pb.p,paga:pb.paga}:null};
+};
+v38Guardar=(function(prev){ return function(coId){ const co=v4Co(coId); if(!co||co.liq38) return prev.apply(this,arguments);
+  const f=gi('v38-f'), listo=f&&f<=v4Hoy()&&(!$i('v45-a2')||(v45Leer('v45-a2').ok&&v45Leer('v45-ju').ok)), partes=[];
+  if(listo) for(let k=0;k<3;k++){ const x=v38Calc(co,v38Leer(co)).parte; if(!x) break; const orig=v12R2(+x.p.imp), r=v12Partir(x.p,x.paga); r._upd=x.p._upd=Date.now(); partes.push({id:x.p.id,resto:r.id,orig}); }
+  const r=prev.apply(this,arguments);
+  try{ const c=v4Co(coId); if(c&&c.liq38){ if(partes.length) c.liq38.parte49=partes; v49Norm(); saveAndSync(); try{ v12RefrescarPagos(); }catch(e){} } else partes.reverse().forEach(v49Unir); }catch(e){ console.warn('v49 salida',e); }
+  return r; }; })(v38Guardar);
+// Vuelve a juntar una línea partida (si la diferencia no se ha cobrado ya aparte)
+function v49Unir(t){ const r=v49P(t.resto), p=v49P(t.id); if(!r||v12Pag(r)) return; D.pagos=(D.pagos||[]).filter(x=>x!==r); if(p){ p.imp=t.orig; p._upd=Date.now(); } }
+v38Deshacer=(function(prev){ return function(coId,sinConfirmar){ const co=v4Co(coId), q=co&&co.liq38, ids=q?(q.cubF||[]).concat(q.cubR||[]):[], partes=q&&q.parte49||[];
+  const r=prev.apply(this,arguments);
+  try{ const c=v4Co(coId); if(q&&c&&!c.liq38){ ids.forEach(id=>{ const p=v49P(id); if(p&&p.mes49){ p.mes=p.mes49; delete p.mes49; p._upd=Date.now(); } }); partes.slice().reverse().forEach(v49Unir); saveAndSync(); try{ v12RefrescarPagos(); }catch(e){} } }catch(e){ console.warn('v49 deshacer',e); }
+  return r; }; })(v38Deshacer);
+
+// ── Facturas que faltan por llegar de los días que estuvo, con la estimación del contrato ──
+function v49Faltan(co){ const out=[]; if(!co) return out; const a=v4F(co), z=v4FinCobro(co); if(!a||!z||z<a) return out;
+  ['Luz','Agua','Gas','Internet'].forEach(t=>{ try{ if(t==='Internet'&&!v4WifiEn(co,1,z)&&!(co.inqId2&&v4WifiEn(co,2,z))) return;
+      const fs=(D.compras||[]).filter(c=>{ if(!c||c.propId!=co.propId||!(+c.imp>0)||!c.pIni||!c.pFin||c.pFin<c.pIni) return false; const o=v18Info(c); return o.tipo===t&&o.st!=='no'&&o.st!=='noRep'; }).sort((x,y)=>x.pFin.localeCompare(y.pFin)||x.pIni.localeCompare(y.pIni));
+      if(!fs.length) return; const u=fs[fs.length-1], sig=fxAdd(u.pFin,1), ini=sig>a?sig:a; if(ini>z) return;
+      const dU=v4Diff(u.pIni,u.pFin)+1, dP=v4Diff(ini,z)+1, est=v44R((+u.imp)/dU*dP), rp=v4Reparto(co.propId,t,ini,z,est); let parte=0, pd=0;
+      if(rp) rp.habs.forEach(h=>(h.personas||[]).forEach(p=>{ if(p.coId===co.id){ parte+=+p.importe||0; pd+=p.pd; } }));
+      out.push({tipo:t, ini, fin:z, dias:dP, est, parte:v44R(parte), pd, totalPD:rp?rp.totalPD:0, linPD:rp?rp.linPD:'', ult:{imp:+u.imp, dias:dU, ini:u.pIni, fin:u.pFin}}); }
+    catch(e){ console.warn('v49 faltan '+t,e); } });
+  return out; }
+function v49TxtFaltan(fs){ return v49Lista(fs.map(x=>x.tipo.toLowerCase()+' (del '+v4DM(x.ini)+' al '+v4DM(x.fin)+')')); }
+function v49Dias(co){ const d=v4Diff(v4Hoy(),v49Lim(co)); return d>1?'quedan '+d+' días':d===1?'queda 1 día':d===0?'es hoy':'pasó hace '+(-d)+' día'+(d===-1?'':'s'); }
+
+// ── Cuenta de la retención ──
+v38RetCalc=function(co){ const hoy=v4Hoy(), R=v12R2(co.liq38?co.liq38.ret:v38Dep(co,hoy)), its=v38Pend(co).filter(p=>{ const e=$i('v38r-d-'+p.id); return !e||e.checked; }).map(p=>({p,imp:+p.imp||0}));
+  v49Faltan(co).forEach(e=>{ const c=$i('v49r-e-'+e.tipo); if(c&&c.checked&&e.parte>0.004) its.push({e,imp:e.parte}); });
+  const x=v49Reparte(its,R), usado=v12R2(x.cub.reduce((s,y)=>s+y.paga,0));
+  return {R, its:x.cub.concat(x.rest.filter(y=>!(y.paga>0.004))), cub:x.cub.filter(y=>y.p).map(y=>y.p), quedan:x.rest.map(y=>y.p||y.e), usado, sobra:x.disp, falta:v12R2(x.rest.reduce((s,y)=>s+y.falta,0))}; };
+function v49Fila(k,v,st){ return '<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 2px;border-bottom:1px dashed var(--line);font-size:12.5px;'+(st||'')+'"><span style="min-width:0;">'+k+'</span><span class="mono" style="white-space:nowrap;">'+v+'</span></div>'; }
+// De dónde sale lo retenido: así se ve que lo descontado en la salida no se vuelve a restar
+function v49Origen(co){ const q=co.liq38, e=v=>v4E2(v)+'&nbsp;€'; if(!q) return ''; const f=v4F2(q.fecha);
+  return '<div class="form-section" style="margin-top:0;">De dónde salen los '+v4E2(q.ret)+' € retenidos</div><div id="v49-origen" style="background:var(--bg);border-radius:10px;padding:6px 12px;margin-bottom:10px;">'
+    +v49Fila('Fianza'+(v37Partes(co).g>0?' + garantía':''),e(q.gar))
+    +(q.cubF||[]).map(id=>{ const p=v49P(id); return p?v49Fila('− '+v4Esc(p.con)+(p.rep?' <span style="color:var(--ink3);font-size:11px;">(factura del '+v4DM(p.rep.ini)+' al '+v4DM(p.rep.fin)+')</span>':'')+' <span style="color:var(--ink3);font-size:11px;">ya descontado el '+f+'</span>','−'+e(p.imp)):''; }).join('')
+    +v49Fila('− Fianza devuelta el '+f,'−'+e(q.devF))+v49Fila('<strong>= Retenido</strong>','<strong>'+e(q.ret)+'</strong>','border-bottom:none;')+'</div>'; }
+function v49Zona(coId,x){ const hay=!!(x&&x.d);
+  return '<div class="fgrp fgf"><label>Justificante de la devolución (PDF o foto)</label><div class="pdf-upload-zone'+(hay?' has-file':'')+'" id="v49-ju-zone" onclick="document.getElementById(\'v49-ju\').click()">'
+    +'<input type="file" id="v49-ju" accept=".pdf,image/*" style="display:none;" onchange="v49Subir(\''+coId+'\')"><input type="hidden" id="v49-ju-data" value="'+(hay?v4Esc(x.d):'')+'" data-ini="'+(hay?v4Esc(x.d):'')+'"><input type="hidden" id="v49-ju-name" value="'+(hay?v4Esc(x.n):'')+'">'
+    +'<span class="pdf-upload-label">📎 '+(hay?'Adjunto: '+v4Esc(x.n)+' (pulsa para cambiarlo)':'Adjuntar el justificante (transferencia, Bizum o recibí firmado)')+'</span></div></div>'; }
+function v49Arch(co,f){ return ['Justificante devolución retención', v4NombresCompletos(co), 'H'+v4Hab(co)+' '+v44PisoCorto(co.propId), String(f||v4Hoy()).split('-').reverse().join('-')].join(' · ').replace(/[\\/:*?"<>|]+/g,'-'); }
+function v49Subir(coId){ const inp=$i('v49-ju'), co=v4Co(coId), v=co&&co.retencion&&co.retencion.v38;
+  try{ const f=inp&&inp.files&&inp.files[0]; if(f&&co&&typeof DataTransfer==='function'&&typeof File==='function'){ const ext=((String(f.name).match(/\.[A-Za-z0-9]{2,5}$/)||['.pdf'])[0]).toLowerCase(), dt=new DataTransfer(); dt.items.add(new File([f],v49Arch(co,gi('v38r-f')||(v&&v.fecha))+ext,{type:f.type,lastModified:f.lastModified})); inp.files=dt.files; } }catch(e){}
+  return handlePdfUpload('v49-ju','v49-ju-zone','v49-ju-data'); }
+
+// ── «💶 Retención» ──
+v4Retencion=(function(prev){ return function(coId){ const co=v4Co(coId); if(!co) return; const r=co.retencion||{};
+  if(r.v38){ v38VerRet(coId); return; }
+  if(!co.liq38){ const x=prev.apply(this,arguments); try{ const b=$i('v38r-res'); if(b&&!$i('v49-aviso')) b.insertAdjacentHTML('beforebegin','<div class="alert alert-y" id="v49-aviso" style="display:block;font-size:12px;line-height:1.55;margin-top:8px;">⚠️ Aún no está registrada la devolución de la salida. Regístrala primero: así se sabe cuánto se devolvió y cuánto queda retenido. <button class="btn btn-secondary btn-xs" onclick="closeM(\'m-v4\');v38Salida(\''+coId+'\')">💶 Devolución en la salida</button></div>'); }catch(e){} return x; }
+  if(!v49Act(co)&&!((+co.liq38.ret||0)>0.004)){ toast('En la salida no se retuvo nada',false); return; }
+  try{ if(v44LimpiarItp()) saveAndSync(); }catch(e){}
+  const hoy=v4Hoy(), lim=v49Lim(co), deu=v38Pend(co), fal=v49Faltan(co), cerca=!!lim&&hoy>=fxAdd(lim,-3);
+  const chk=(id,on,txt)=>'<label class="v44-ck" style="font-size:12px!important;"><input type="checkbox" id="'+id+'" style="width:auto;margin-top:2px;"'+(on?' checked':'')+' onchange="v38RetPintar(\''+coId+'\')"><span style="min-width:0;">'+txt+'</span></label>';
+  v4Modal('💶 Retención de '+v4Nombres(co),'<div style="font-size:12px;color:var(--ink3);margin-bottom:10px;line-height:1.5;">'+v4Esc(v4NombresCompletos(co))+' · '+v4Esc(v4Lugar(co))+'<br>Llaves el '+v4F2((co.llaves&&co.llaves.L)||co.liq38.fecha)+' · se liquida como máximo el <strong>'+v4F2(lim)+'</strong> ('+v49Dias(co)+')</div>'
+    +v49Origen(co)
+    +'<div class="form-section">Facturas que han llegado después</div>'
+    +(deu.length?'<div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;">'+deu.map(p=>chk('v38r-d-'+p.id,true,v4Esc(p.con)+(p.rep?' <span style="color:var(--ink3);">(del '+v4DM(p.rep.ini)+' al '+v4DM(p.rep.fin)+', '+v4E2(p.rep.importe)+' € en total)</span>':'')+' · <strong class="mono">'+v4E2(p.imp)+'&nbsp;€</strong>')).join('')+'</div>':'<div style="font-size:12px;color:var(--ink2);margin-bottom:10px;">Ninguna todavía.</div>')
+    +(fal.length?'<div class="alert alert-y" id="v49-faltan" style="display:block;font-size:12px;line-height:1.55;margin-bottom:10px;">⏳ <strong>Faltan por llegar</strong> facturas de días en que estuvo. '+(hoy<=lim?'Puedes esperar hasta el '+v4F2(lim)+'. ':'')+'Si llegado el límite no han venido, el contrato permite estimarlas con la última factura; la real ya no se le cobra después.<div style="display:flex;flex-direction:column;gap:6px;margin-top:7px;">'
+      +fal.map(x=>chk('v49r-e-'+x.tipo,cerca,'Descontar '+x.tipo.toLowerCase()+' estimada, del '+v4DM(x.ini)+' al '+v4DM(x.fin)+' · <strong class="mono">'+v4E2(x.parte)+'&nbsp;€</strong><br><span style="color:var(--ink3);font-size:11px;">'+v4E2(x.ult.imp)+' € / '+x.ult.dias+' días × '+x.dias+' días = '+v4E2(x.est)+' €; le tocan '+x.pd+' de '+x.totalPD+' personas-día</span>')).join('')+'</div></div>':'')
+    +'<div class="form-section">Devolución</div><div class="fg"><div class="fgrp"><label>Fecha de la devolución</label><input type="date" id="v38r-f" value="'+hoy+'" max="'+hoy+'" onchange="v38RetPintar(\''+coId+'\')"></div>'
+    +'<div class="fgrp"><label>Forma de pago</label><select id="v38r-medio" onchange="v49Medio(\''+coId+'\')"><option value="transferencia">🏦 Transferencia</option><option value="bizum">📱 Bizum</option><option value="efectivo">💶 Efectivo</option></select></div>'
+    +'<div class="fgrp fgf"><label>Cuenta de la que sale</label><select id="v38r-cta" onchange="this.dataset.manual=\'1\';v38RetPintar(\''+coId+'\')">'+v21OptsCtas((co.liq38&&co.liq38.cta)||v38CtaDef(co))+'</select></div>'
+    +v49Zona(coId,co.ju49)+'</div><div id="v38r-res" style="margin-top:10px;"></div>',
+    '<button class="btn btn-primary" id="v49-ok" onclick="v38RetGuardar(\''+coId+'\')">Registrar</button>');
+  const ft=document.querySelector('#m-v4 .modal-footer'); if(ft){ ft.style.flexWrap='wrap'; ft.style.rowGap='8px'; }
+  v38RetPintar(coId); }; })(v4Retencion);
+function v49Medio(coId){ const co=v4Co(coId), s=$i('v38r-cta'); if(!co||!s) return; if(s.dataset.manual!=='1') s.value=gi('v38r-medio')==='efectivo'?v21CtaCobro({co,propId:co.propId},'efectivo'):((co.liq38&&co.liq38.cta)||v38CtaDef(co)); v38RetPintar(coId); }
+v38RetPintar=(function(prev){ return function(coId){ const co=v4Co(coId), b=$i('v38r-res'); if(!co||!b) return; if(!$i('v49-ok')) return prev.apply(this,arguments); const x=v38RetCalc(co), e=v=>v4E2(v)+'&nbsp;€';
+  b.innerHTML='<div style="background:var(--bg);border-radius:10px;padding:6px 12px;">'+v49Fila('Retenido',e(x.R))
+    +x.its.filter(y=>y.paga>0.004).map(y=>v49Fila('− '+(y.p?v4Esc(y.p.con):y.e.tipo+' (estimada)')+(y.falta>0.004?' <span style="color:var(--ink3);font-size:11px;">(parte de '+v4E2(y.imp)+' €)</span>':''),'−'+e(y.paga))).join('')
+    +v49Fila('<strong>Se le devuelve</strong>','<strong>'+e(x.sobra)+'</strong>','border-bottom:none;font-size:13.5px;')+'</div>'
+    +(x.falta>0.004?'<div class="alert alert-r" style="display:block;font-size:12px;margin-top:8px;">La retención no alcanza: le quedan '+e(x.falta)+' por pagar en 10 días. Se quedan pendientes en Pagos.</div>':'');
+  const ok=$i('v49-ok'); if(ok) ok.textContent=x.sobra>0.004?'Registrar la devolución de '+v4E2(x.sobra)+' €':'Liquidar la retención'; }; })(v38RetPintar);
+v38RetGuardar=(function(prev){ return function(coId){
+  const co=v4Co(coId); if(!co) return; if(!$i('v49-ok')||!co.liq38) return prev.apply(this,arguments); if(co.retencion&&co.retencion.v38) return;
+  const hoy=v4Hoy(), f=gi('v38r-f'), L=(co.llaves&&co.llaves.L)||co.liq38.fecha, ju=v45Leer('v49-ju');
+  if(!f){ toast('Indica la fecha de la devolución',false); return; } if(f>hoy){ toast('La fecha no puede ser futura',false); return; } if(f<L){ toast('La fecha no puede ser anterior a la entrega de llaves ('+v4F2(L)+')',false); return; }
+  if(!ju.ok){ toast('El justificante aún se está subiendo (o no se pudo subir): espera un momento o vuelve a elegirlo',false); return; }
+  const sin=v49Faltan(co).filter(x=>{ const c=$i('v49r-e-'+x.tipo); return !(c&&c.checked); });
+  if(sin.length&&typeof confirm==='function'&&!confirm('Falta por llegar: '+v49TxtFaltan(sin)+'. Si liquidas ahora sin estimarlo, esa parte la pagas tú: después ya no se le cobra. ¿Seguir?')) return;
+  const x=v38RetCalc(co), ts=Date.now(), cta=gi('v38r-cta')||v38CtaDef(co)||'', medio=gi('v38r-medio')||'transferencia', M=f.slice(0,7), v={fecha:f, ts, cta, medio, cub:[], est:[], parte:[], debe:[], movId:'', cash:'', R:x.R, n49:true};
+  x.its.forEach(y=>{ let p=y.p;
+    if(y.e){ const e=y.e; p={id:uid(), inqId:v4PagadorInq(co), coId:co.id, con:e.tipo, mes:M, imp:y.imp, estado:'pendiente', fecha:'', notas:e.tipo+' estimada del '+v4F2(e.ini)+' al '+v4F2(e.fin)+': '+v4E2(e.ult.imp)+' € / '+e.ult.dias+' días × '+e.dias+' días = '+v4E2(e.est)+' €; '+e.pd+' de '+e.totalPD+' personas-día', est49:{tipo:e.tipo, ini:e.ini, fin:e.fin, dias:e.dias, est:e.est, pd:e.pd, totalPD:e.totalPD, linPD:e.linPD, ult:e.ult, parte:y.imp}, _upd:ts}; D.pagos.push(p); v.est.push(p.id); }
+    if(!(y.paga>0.004)){ p.mes49=p.mes49||p.mes; if(p.mes>M) p.mes=M; p._upd=ts; v.debe.push(p.id); return; }
+    if(y.falta>0.004){ const q=v12Partir(p,y.paga); delete q.est49; delete q.mes49; q.coId=co.id; if(q.mes>M) q.mes=M; q._upd=ts; v.parte.push({id:p.id, resto:q.id, orig:y.imp}); v.debe.push(q.id); }
+    Object.assign(p,{estado:'pagado', fecha:f, cobTs:ts, medio:'fianza', ctaId:'__no', fianzaCo:co.id, v38Tag:'ret', _upd:ts}); v.cub.push(p.id); });
+  if(x.sobra>0.004){ const c=cta&&cta!=='__no'?v9Cta(v9Final(cta)||cta):null;
+    if(c){ const m={id:uid(), tipo:'devfianza', fecha:f, imp:-x.sobra, coId:co.id, concepto:v4Nombres(co)+' · sobrante de la retención', v38:true}; c.movs=(c.movs||[]).concat([m]); c._upd=ts; v.movId=m.id; v.movCta=c.id; }
+    else { const e={id:uid(), fecha:f, imp:x.sobra, ret:true}; co.dev38=(co.dev38||[]).concat([e]); v.cash=e.id; } }
+  co.retencion={comunicada:f, liquidada:f, falta:x.falta, sobra:x.sobra, faltaPagada:false, v38:v}; delete co.ju49;
+  if(ju.d) v49Poner(co,ju);
+  v49Norm(); v37Reset(); try{ _v22Cache=null; }catch(e){}
+  try{ v4Guardar(co,'Retención liquidada'); }catch(e){ saveAndSync(); }
+  v49Tras(coId); v38VerRet(coId);
+  toast('💶 Retención liquidada: '+(x.sobra>0.004?v4E2(x.sobra)+' € devueltos':'no sobra nada')+(x.usado>0.004?' · '+v4E2(x.usado)+' € de facturas':'')+(x.falta>0.004?' · le faltan '+v4E2(x.falta)+' € por pagar':'')); }; })(v38RetGuardar);
+function v49Tras(coId){ closeM('m-v4'); try{ v12RefrescarPagos(); }catch(e){} try{ rCtasBanc(); }catch(e){} try{ if($i('drawer')&&$i('drawer').classList.contains('open')) v4Gestionar(coId); }catch(e){} }
+// Justificante: en la liquidación y en el movimiento de la cuenta (sin pisar otro que se pusiera a mano)
+function v49Poner(co,x){ const v=co&&co.retencion&&co.retencion.v38; if(!v) return; const ts=Date.now(), viejo=v.juPdf, o=v.movId?v27Mov(v.movId):null;
+  if(o){ const m=o.m; if(x){ if(!m.pdfData||m.pdfData===viejo){ m.pdfData=x.d; m.pdfName=x.n; } } else if(viejo&&m.pdfData===viejo){ delete m.pdfData; delete m.pdfName; } o.c._upd=ts; }
+  if(x){ v.juPdf=x.d; v.juName=x.n; } else { delete v.juPdf; delete v.juName; } co._upd=ts; }
+function v49Btn(co){ const v=co&&co.retencion&&co.retencion.v38; if(!v||!((+co.retencion.sobra||0)>0.004)) return '';
+  return v.juPdf?'<button class="btn btn-ghost btn-xs" onclick="openPdf(\''+v4Esc(v.juPdf)+'\',\''+v4Esc(v.juName||'justificante.pdf').replace(/'/g,'')+'\')">📄 Justificante de la retención</button><button class="btn btn-ghost btn-xs" title="Cambiar o quitar" onclick="v49Adjuntar(\''+co.id+'\')">✏️</button>'
+    :'<button class="btn btn-ghost btn-xs" onclick="v49Adjuntar(\''+co.id+'\')">📎 Justificante de la retención</button>'; }
+function v49Adjuntar(coId){ const co=v4Co(coId), v=co&&co.retencion&&co.retencion.v38; if(!v) return;
+  v4Modal('📎 Justificante de la retención','<div style="font-size:12px;color:var(--ink3);margin-bottom:10px;line-height:1.5;">'+v4Esc(v4NombresCompletos(co))+' · '+v4Esc(v4Lugar(co))+'<br>Devueltos '+v4E2(co.retencion.sobra)+' € el '+v4F2(v.fecha)+'</div><div class="fg">'+v49Zona(coId,v.juPdf?{d:v.juPdf,n:v.juName||'justificante.pdf'}:null)+'</div><div style="font-size:11px;color:var(--ink3);margin-top:6px;">Se guarda en tu Google Drive y su 📎 sale también en los movimientos de la cuenta.</div>',
+    (v.juPdf?'<button class="btn btn-ghost" onclick="v49Quitar(\''+coId+'\')">Quitar el PDF</button>':'')+'<button class="btn btn-primary" onclick="v49GuardarAdj(\''+coId+'\')">Guardar</button>');
+  const ft=document.querySelector('#m-v4 .modal-footer'); if(ft){ ft.style.flexWrap='wrap'; ft.style.rowGap='8px'; } }
+function v49GuardarAdj(coId){ const co=v4Co(coId); if(!co) return; const x=v45Leer('v49-ju'); if(!x.ok){ toast('El archivo aún se está subiendo (o no se pudo subir): espera un momento o vuelve a elegirlo',false); return; }
+  if(!x.d){ toast('Elige el PDF o la foto',false); return; } if(!x.nuevo){ toast('No has elegido otro archivo: se queda el que había',false); return; }
+  v49Poner(co,x); saveAndSync(); toast('📄 Justificante guardado'); v49Tras(coId); }
+function v49Quitar(coId){ const co=v4Co(coId); if(!co||(typeof confirm==='function'&&!confirm('¿Quitar el PDF de la app? (El archivo sigue en tu Drive.)'))) return; v49Poner(co,null); saveAndSync(); toast('PDF quitado'); v49Tras(coId); }
+
+// ── Liquidación ya hecha: resumen, documento y mensajes ──
+v38VerRet=(function(prev){ return function(coId){ const co=v4Co(coId), r=co&&co.retencion, v=r&&r.v38; if(!v) return; if(!co.liq38) return prev.apply(this,arguments);
+  const c=v.movCta?v9Cta(v.movCta):null, e=x=>v4E2(x)+'&nbsp;€', pend=(v.debe||[]).map(v49P).filter(p=>p&&!v12Pag(p));
+  v4Modal('💶 Retención de '+v4Nombres(co)+' · liquidada','<div style="font-size:12px;color:var(--ink3);margin-bottom:10px;line-height:1.5;">'+v4Esc(v4NombresCompletos(co))+' · '+v4Esc(v4Lugar(co))+'</div>'+v49Origen(co)
+    +'<div class="form-section">Liquidación del '+v4F2(r.liquidada)+'</div><div id="v49-liq" style="background:var(--bg);border-radius:10px;padding:6px 12px;">'+v49Fila('Retenido',e(v.R))
+    +(v.cub||[]).map(id=>{ const p=v49P(id); return p?v49Fila('− '+v4Esc(p.con)+(p.est49?' (estimada)':'')+(p.rep?' <span style="color:var(--ink3);font-size:11px;">(del '+v4DM(p.rep.ini)+' al '+v4DM(p.rep.fin)+')</span>':''),'−'+e(p.imp)):''; }).join('')
+    +v49Fila('<strong>Devuelto</strong>'+((+r.sobra||0)>0.004?' <span style="color:var(--ink3);font-size:11px;">'+(V21_MEDIO[v.medio]||v.medio)+(c?' · «'+v4Esc(c.nom||c.banco||'cuenta')+'»':'')+'</span>':''),'<strong>'+e(r.sobra||0)+'</strong>','border-bottom:none;')+'</div>'
+    +((+r.falta||0)>0.004?'<div class="alert '+(pend.length?'alert-r':'alert-g')+'" style="display:block;font-size:12px;margin-top:8px;">La retención no alcanzó: '+(pend.length?'le quedan '+e(pend.reduce((s,p)=>s+(+p.imp||0),0))+' por pagar (en Pagos), como máximo el '+v4F2(fxAdd(r.comunicada||r.liquidada,10))+'.':'faltaban '+e(r.falta)+' y ya están pagados.')+'</div>':'')
+    +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;">'+v49Btn(co)+'<button class="btn btn-secondary btn-xs" onclick="v4VerPlantilla(\'11\',\''+coId+'\')">📧 Email con el cálculo</button><button class="btn btn-secondary btn-xs" onclick="v4VerPlantilla(\'5\',\''+coId+'\')">💬 WhatsApp</button></div>',
+    '<button class="btn btn-danger" onclick="v38RetDeshacer(\''+coId+'\')">Deshacer la liquidación</button>');
+  const ft=document.querySelector('#m-v4 .modal-footer'); if(ft){ ft.style.flexWrap='wrap'; ft.style.rowGap='8px'; } }; })(v38VerRet);
+v38RetDeshacer=(function(prev){ return function(coId,sinConfirmar){ const co=v4Co(coId), v=co&&co.retencion&&co.retencion.v38; if(!v) return;
+  if(!sinConfirmar&&typeof confirm==='function'&&!confirm('¿Deshacer la liquidación de la retención? Se quita la devolución de la cuenta y las facturas vuelven a quedar pendientes.')) return;
+  const ju=v.juPdf?{d:v.juPdf,n:v.juName}:null, todo=(v.cub||[]).concat(v.debe||[]);
+  (v.parte||[]).slice().reverse().forEach(v49Unir);
+  const est=new Set(v.est||[]); if(est.size) D.pagos=(D.pagos||[]).filter(p=>!est.has(p.id));
+  todo.forEach(id=>{ const p=v49P(id); if(p&&p.mes49){ p.mes=p.mes49; delete p.mes49; } });
+  prev.call(this,coId,true);
+  const c=v4Co(coId); if(c){ if(c.retencion) c.retencion.comunicada=''; if(ju) c.ju49=ju; v37Reset(); saveAndSync(); try{ v12RefrescarPagos(); }catch(e){} } }; })(v38RetDeshacer);
+// Resumen de la devolución en la salida: paso directo a la retención
+v38VerLiq=(function(prev){ return function(coId){ const r=prev.apply(this,arguments); try{ const co=v4Co(coId), ft=document.querySelector('#m-v4-c .modal-footer'); if(ft&&co&&co.liq38&&(+co.liq38.ret||0)>0.004&&!$i('v49-ir')) ft.insertAdjacentHTML('afterbegin','<button class="btn btn-primary" id="v49-ir" onclick="closeM(\'m-v4\');v4Retencion(\''+coId+'\')">'+(v49Act(co)?'💶 Liquidar la retención':'💶 Ver la retención')+'</button>'); }catch(e){} return r; }; })(v38VerLiq);
+
+// ── Mensajes (plantillas 11 y 5) con las cifras de la liquidación ──
+v4TxtRetencionEmail=(function(prev){ return function(co){ const r=co&&co.retencion, v=r&&r.v38; if(!v||!co.liq38) return prev.apply(this,arguments);
+  const hab=v4Hab(co), p0=v4Prop(co), dc=v4DatosCobro(co), L=(co.llaves&&co.llaves.L)||co.liq38.fecha, imps=[], E=n=>v4E2(n);
+  const lin=(v.cub||[]).concat((v.debe||[]).filter(id=>!(v.parte||[]).some(t=>t.resto===id))).map(v49P).filter(Boolean).map(p=>{ const t=(v.parte||[]).find(x=>x.id===p.id), imp=t?t.orig:(+p.imp||0); imps.push(imp);
+    if(p.est49){ const x=p.est49; return '- '+({Luz:'Electricidad',Internet:'Internet'}[x.tipo]||x.tipo)+' (estimado). La factura todavía no ha llegado, así que, según el contrato, se estima prorrateando por días la última factura recibida: ('+E(x.ult.imp)+' / '+x.ult.dias+') x '+x.dias+' días, del '+v4DM(x.ini)+' al '+v4DM(x.fin)+' = '+E(x.est)+' euros. '+(x.linPD?x.linPD+'. ':'')+'Corresponde a la habitación '+hab+': ('+E(x.est)+' / '+x.totalPD+') x '+x.pd+' = '+E(imp)+' euros.'; }
+    if(p.rep&&p.rep.habsPD) return v4LineaSuministro(Object.assign({},p.rep,{importeHab:imp}),hab); return '- '+p.con+': '+E(imp)+' euros.'; });
+  const suma=v44R(imps.reduce((s,x)=>s+x,0)), hoyD=v.fecha===v4Hoy()?'Hoy':'El '+v4FL(v.fecha);
+  return 'Asunto: Liquidación de la retención – habitación '+hab+' – '+(p0?p0.nom:'')+'\n\nHola '+v4Nombres(co)+':\n\nEsta es la liquidación definitiva de la retención de '+E(v.R)+' euros que quedó reflejada en el documento de finalización del '+v4FL(L)+(lin.length?' (adjunto las facturas):\n\n'+lin.join('\n')+'\n\nTotal: '+(imps.length>1?imps.map(E).join(' + ')+' = ':'')+E(suma)+' euros.':'. No ha quedado ninguna factura por descontar.\n')
+    +'\nRetención: '+E(v.R)+' − '+E(suma)+' = '+((+r.falta||0)>0.004?'faltan '+E(r.falta):E(r.sobra||0))+' euros.\n\n'
+    +((+r.falta||0)>0.004?'La retención no alcanza: faltan '+E(r.falta)+' euros, que según el contrato hay que pagar en 10 días, como máximo el '+v4FL(fxAdd(r.comunicada||v.fecha,10))+', por Bizum al '+dc.bizum+' o transferencia a '+dc.iban+'.':(+r.sobra||0)>0.004?hoyD+' he devuelto '+E(r.sobra)+' euros '+(v.medio==='efectivo'?'en efectivo':'por '+(v.medio==='bizum'?'Bizum al número':'transferencia a la cuenta')+' indicad'+(v.medio==='bizum'?'o':'a')+' en el documento de finalización')+(v.juPdf?' (adjunto el justificante)':'')+'. Con esto queda liquidada la fianza.':'Con esto queda liquidada la fianza.')
+    +'\n\nQuedo a disposición para cualquier duda o aclaración.\n\nUn saludo y gracias por todo,\n'+v4Firma(); }; })(v4TxtRetencionEmail);
+v4TxtRetencionWA=(function(prev){ return function(co){ let t=prev.apply(this,arguments); const r=co&&co.retencion, v=r&&r.v38; if(!v||typeof t!=='string') return t;
+  t=t.replace(/(liquidación de la retención de )[\d.,]+( euros)/,'$1'+v4E2(v.R)+'$2').replace('por [transferencia / Bizum]',v.medio==='efectivo'?'en efectivo':v.medio==='bizum'?'por Bizum':'por transferencia');
+  if(!((+r.falta||0)>0.004)&&!((+r.sobra||0)>0.004)) t=t.replace(/ y he devuelto el sobrante, \[X\] euros, (por|en) [^.]+\./,': las facturas suman justo lo retenido, así que no sobra nada.');
+  return t; }; })(v4TxtRetencionWA);
+
+// ── Pagos: tarjeta ──
+v12Estado=(function(prev){ return function(u,M,hoy){ const r=prev.apply(this,arguments);
+  try{ const co=u&&u.co; if(r&&co&&v49Act(co)&&M>co.liq38.fecha.slice(0,7)){ const lim=v49Lim(co); r.V=lim; r.ret49=true; r.venc=r.pend>0.004&&(hoy||v4Hoy())>lim; if(r.estado==='vencido'&&!r.venc) r.estado='pendiente'; } }catch(e){ console.warn('v49 estado',e); }
+  return r; }; })(v12Estado);
+function v49Caja(co,M){ const q=co.liq38, r=co.retencion||{}, v=r.v38, e=x=>v4E2(x)+'&nbsp;€';
+  if(!q||!((+q.ret||0)>0.004)) return '';
+  const st='font-size:11.5px;margin-top:8px;padding:8px 10px;border-radius:9px;line-height:1.5;overflow-wrap:anywhere;';
+  if(v){ const c=v.movCta?v9Cta(v.movCta):null, uso=v44R(v.R-(+r.sobra||0));
+    return '<div class="v49-caja" style="'+st+'background:rgba(16,185,129,.08);border:1px solid rgba(16,185,129,.3);"><div>✓ Retención liquidada el '+v4F2(r.liquidada)+': '+e(v.R)+(uso>0.004?' − '+e(uso)+' de facturas':'')+' = <strong>'+e(r.sobra||0)+' devueltos</strong>'+(c&&(+r.sobra||0)>0.004?' desde «'+v4Esc(c.nom||c.banco||'cuenta')+'»':'')+'.</div><div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;">'+v49Btn(co)+'<button class="btn btn-ghost btn-xs" onclick="v4Retencion(\''+co.id+'\')">Ver la cuenta</button></div></div>'; }
+  if(!v49Act(co)) return ''; const deu=v38Pend(co), x=v49Reparte(deu.map(p=>({p,imp:+p.imp||0})),q.ret), uso=v44R(q.ret-x.disp), fal=v49Faltan(co), des=v44R((q.cubF||[]).reduce((s,id)=>s+(+(v49P(id)||{}).imp||0),0));
+  return '<div class="v49-caja" style="'+st+'background:rgba(217,119,6,.08);border:1px solid rgba(217,119,6,.25);"><div>🔒 Le retienes <strong>'+e(q.ret)+'</strong> de la fianza'+(uso>0.004?' − '+e(uso)+' de facturas llegadas después':'')+'. A devolverle'+(fal.length?', por ahora':'')+': <strong>'+e(x.disp)+'</strong>, como máximo el '+v4F2(v49Lim(co))+' ('+v49Dias(co)+').</div>'
+    +(fal.length?'<div style="margin-top:3px;">⏳ Falta por llegar: '+v4Esc(v49TxtFaltan(fal))+'.</div>':'')
+    +(des>0.004?'<div style="margin-top:3px;color:var(--ink2);">Los '+e(des)+' que se le descontaron el '+v4F2(q.fecha)+' ya se restaron de lo devuelto ese día: no salen de la retención.</div>':'')
+    +'<button class="btn btn-secondary btn-xs" style="margin-top:6px;" onclick="v4Retencion(\''+co.id+'\')">💶 Liquidar la retención</button></div>'; }
+v12HtmlUnidad=(function(prev){ return function(u,M,hoy){ let h=prev.apply(this,arguments);
+  try{ const co=u&&u.co; if(!co||!co.liq38) return h;
+    h=h.replace(/· cobrado el (\d{2}\/\d{2}\/\d{4}) · descontado de la fianza/g,(m,f)=>'· descontado de '+(co.retencion&&co.retencion.v38&&f===v4F2(co.retencion.v38.fecha)&&f!==v4F2(co.liq38.fecha)?'lo retenido':'su fianza')+' el '+f);
+    if(u.ret49){ h=h.replace(/Vence el \d{2}\/\d{2}\/\d{4}/,'Se descuenta de la retención, como máximo el '+v4F2(u.V)).replace(/<button[^>]*onclick="(?:v12Cobro|v32Enviado|v19Abrir)\([^"]*\)"[^>]*>[^<]*<\/button>/g,''); }
+    else if(u.L.length&&u.L.every(l=>l.pag&&l.rec&&l.rec.medio==='fianza')) h=h.replace(/Vence el \d{2}\/\d{2}\/\d{4}/,'Liquidación de la fianza').replace('>Cobrado · ','>Descontado de la fianza · ').replace(/<button[^>]*onclick="v19Abrir\([^"]*\)"[^>]*>[^<]*<\/button>/,'');
+    if(M>=co.liq38.fecha.slice(0,7)){ const c=v49Caja(co,M); if(c) h=h.replace(/<\/div>$/,c+'</div>'); } }
+  catch(e){ console.warn('v49 tarjeta',e); }
+  return h; }; })(v12HtmlUnidad);
+// ── Pagos: arriba, todas las retenciones por devolver, sea cual sea el mes ──
+function v49HtmlLista(){ const cs=(D.conts||[]).filter(v49Act).sort((a,b)=>v49Lim(a).localeCompare(v49Lim(b))); if(!cs.length) return ''; const e=x=>v4E2(x)+'&nbsp;€';
+  return '<div class="card" id="v49-lista" style="margin:0 0 14px;padding:12px 16px;"><div class="card-title" style="margin:0 0 2px;">🔒 Fianzas retenidas por devolver</div>'
+    +cs.map(co=>{ const q=co.liq38, x=v49Reparte(v38Pend(co).map(p=>({p,imp:+p.imp||0})),q.ret), uso=v44R(q.ret-x.disp), fal=v49Faltan(co), d=v4Diff(v4Hoy(),v49Lim(co)), col=d<=3?'#b91c1c':d<=10?'#b45309':'var(--ink2)';
+      return '<div class="v49-r" style="display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap;padding:9px 0;border-top:1px solid var(--line);"><div style="min-width:0;flex:1 1 220px;font-size:12px;line-height:1.5;overflow-wrap:anywhere;"><div style="font-weight:700;font-size:13px;">'+v4Esc(v4NombresCompletos(co))+' <span style="font-weight:400;color:var(--ink3);font-size:11.5px;">H'+v4Esc(v4Hab(co))+' · '+v4Esc(v44PisoCorto(co.propId))+'</span></div>'
+        +'<div>'+e(q.ret)+' retenidos'+(uso>0.004?' − '+e(uso)+' de facturas':'')+' · a devolverle <strong>'+e(x.disp)+'</strong>'+(fal.length?' por ahora':'')+' · <span style="color:'+col+';font-weight:600;">límite '+v4F2(v49Lim(co))+' ('+v49Dias(co)+')</span></div>'
+        +(fal.length?'<div style="color:var(--ink3);font-size:11.5px;">Falta por llegar: '+v4Esc(v49TxtFaltan(fal))+'</div>':'')+(x.rest.length?'<div style="color:#b91c1c;font-size:11.5px;">No alcanza: faltan '+e(x.rest.reduce((s,y)=>s+y.falta,0))+'</div>':'')+'</div>'
+        +'<button class="btn btn-primary btn-sm" onclick="v4Retencion(\''+co.id+'\')">💶 Liquidar</button></div>'; }).join('')+'</div>'; }
+rTableroPagos=(function(prev){ return function(){ const r=prev.apply(this,arguments); try{ const o=$i('v49-lista'); if(o) o.remove(); const b=$i('pa-resumen'), h=v49HtmlLista(); if(b&&h) b.insertAdjacentHTML('afterend',h); }catch(e){ console.warn('v49 lista',e); } return r; }; })(rTableroPagos);
+
+// ── Ficha y avisos ──
+v4Gestionar=(function(prev){ return function(coId){ const r=prev.apply(this,arguments);
+  try{ const co=v4Co(coId), f=$i('v45-fila'); if(co&&f&&!$i('v49-fb')){ const b=v49Btn(co); if(b) f.lastElementChild.insertAdjacentHTML('beforeend','<span id="v49-fb" style="display:inline-flex;gap:4px;flex-wrap:wrap;">'+b+'</span>'); } }catch(e){ console.warn('v49 ficha',e); }
+  return r; }; })(v4Gestionar);
+v4AlertasContrato=(function(prev){ return function(co,hoy){ const out=prev.apply(this,arguments);
+  try{ if(!co||!co.liq38||!Array.isArray(out)) return out; const v=co.retencion&&co.retencion.v38;
+    out.forEach(a=>{ if(a.k==='L1m'){ const fal=v49Act(co)?v49Faltan(co):[]; a.det='Liquida la retención ('+v4E2(co.liq38.ret)+' €) y devuelve lo que sobre como máximo hoy (art. 36.4 LAU: después, el saldo devenga el interés legal). '+(fal.length?'Falta por llegar: '+v49TxtFaltan(fal)+'; si no llega, se estima con la última factura. ':'')+'Se hace en Pagos, «🔒 Fianzas retenidas por devolver».'; }
+      if(a.k==='ret10'&&v&&(v.debe||[]).length&&v.debe.every(id=>{ const p=v49P(id); return !p||v12Pag(p); })){ a.auto=true; a.hecho=true; } }); }
+  catch(e){ console.warn('v49 avisos',e); }
+  return out; }; })(v4AlertasContrato);
 
 
 </script>
