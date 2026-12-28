@@ -16258,9 +16258,9 @@ function v12CobroCalc(){
   // v4.31: la casilla «menos de 24 h» se marca sola con el cálculo; si la tocas, manda lo que marques
   const rap=$i('v12c-rap'); if(rap){ if(rap.dataset.manual==='1'){ if(rap.checked&&!dto){ if(pen){ nota=(nota?nota+' ':'')+'⚠️ Con la orden fuera de plazo no hay descuento: revisa la fecha de la orden.'; } else { dto=V4_PENAL.descuento; nota='Marcado a mano: ha pagado en menos de 24 h → descuento de 5 €.'; } } else if(!rap.checked&&dto){ dto=0; nota='Sin el descuento de 5 € (desmarcado a mano).'; } } else rap.checked=dto>0; }
   const esp=v12R2(S+pen-dto), imp=$i('v12c-imp'); if(imp&&imp.dataset.manual!=='1') imp.value=esp.toFixed(2);
-  const pagado=imp&&imp.value!==''?v12R2(String(imp.value).replace(',','.')):esp, dif=v12R2(pagado-esp);
+  const pagado=imp&&imp.value!==''?v12R2(String(imp.value).replace(',','.')):esp, dif=v12R2(pagado-esp); x.dif53=dif; x.pag53=pagado;
   const b=$i('v12c-res'); if(b) b.innerHTML='<div style="background:var(--bg);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.6;">Seleccionado: <strong>'+v4E2(S)+' €</strong>'+(dto?' − descuento '+v4E2(dto)+' €':'')+(pen?' + penalización '+v4E2(pen)+' €':'')+' = a cobrar <strong>'+v4E2(esp)+' €</strong>'
-    +(nota?'<br>'+v4Esc(nota):'')+(Math.abs(dif)>0.004?'<br>'+(dif<0?'<span style="color:var(--rd);">Cobro parcial: faltan <strong>'+v4E2(-dif)+' €</strong>, que quedan pendientes.</span>':'<span style="color:var(--ye);">Ha pagado '+v4E2(dif)+' € de más.</span>'):'')+'</div>';
+    +(nota?'<br>'+v4Esc(nota):'')+(Math.abs(dif)>0.004?'<br>'+(dif<0?'<span style="color:var(--rd);">Faltan <strong>'+v4E2(-dif)+' €</strong>.</span>':'<span style="color:var(--ye);">Ha pagado '+v4E2(dif)+' € de más.</span>'):'')+'</div>';
 }
 function v12GuardarCobro(){
   const x=_v12Cobro; if(!x) return; const sel=v12CobroSel(); if(!sel.length){ v4Msg('v12c-res','Marca al menos una línea.','r'); return; }
@@ -20997,7 +20997,7 @@ async function v26Copias(){
 // ── Descargar una copia completa (las dos partes) a tu dispositivo ──
 function v26DescargarCopia(){
   const leer=k=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } };
-  const o={app:'RentaControl · Gentaury', version:'4.52', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
+  const o={app:'RentaControl · Gentaury', version:'4.53', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
   const blob=new Blob([JSON.stringify(o)],{type:'application/json'}), a=document.createElement('a'), d=new Date();
   a.href=URL.createObjectURL(blob); a.download='rentacontrol_copia_completa_'+d.v12Dia()+'_'+v26Hhmm(d).replace(':','')+'.json'; document.body.appendChild(a); a.click();
   setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(e){} },2000);
@@ -26005,6 +26005,154 @@ v2ExigIso=(function(prev){ return function(mes,cfg,pg){ if(pg&&pg.qd51&&pg.fecha
 v49Norm=(function(prev){ return function(){ let c=prev.apply(this,arguments); try{ (D.conts||[]).forEach(co=>{ const k=v51Qd(co), f=k&&!k.mes&&k.id&&v49P(k.id); if(!f) return; k.mes=v52MesFz(co,co.liq38.fecha,k.mot,k.lim>co.liq38.fecha); if(f.mes!==k.mes){ f.mes=k.mes; f._upd=Date.now(); } co._upd=Date.now(); c=true; }); }catch(e){ console.warn('v52 fianza',e); } return c; }; })(v49Norm);
 // Las casillas de arriba son siempre del mes en curso: que digan cuál
 RENDERS.dash=(function(prev){ return function(){ const r=prev.apply(this,arguments); try{ const b=$i('d-kpis'), m=v4MesNom(v4Hoy().slice(0,7)); if(b) b.querySelectorAll('.kpi-label').forEach(e=>{ if(/^(Ingresos|Gastos) del mes$/.test(e.textContent)) e.textContent=e.textContent.replace('del mes','de '+m); }); }catch(e){} return r; }; })(RENDERS.dash);
+
+
+// ══════════════════════════════════════════════════════════════
+// v4.53 · Lo cobrado es lo que tú escribes, no lo que la app calculaba
+// ──────────────────────────────────────────────────────────────
+// · Si el inquilino paga más de lo previsto, la diferencia se guarda con el cobro: suma en Pagos, en la cuenta, en el Dashboard,
+//   en Informes y en Fiscal. Antes solo salía «X € de más» y se perdía.
+// · Qué es esa diferencia (se propone sola y se puede cambiar): la renta de los días que quedan del mes si el contrato acaba en él
+//   (prórroga aún sin meter), las líneas que quedaron sin marcar, un pago a cuenta del mes siguiente, o cobrado de más este mes.
+// · Si paga de menos: queda pendiente (como siempre) o se le perdona.
+// · «✏️ Importe» en la tarjeta corrige un cobro ya registrado sin perder la fecha, la cuenta ni el justificante.
+// · Los cobros de más registrados antes se recuperan solos: el importe escrito estaba guardado en el contrato.
+// · Al meter una prórroga con el último mes ya cobrado por días, se pide la renta de los días que faltaban (antes no salía).
+// ══════════════════════════════════════════════════════════════
+const V53_MAS='Pagado de más', V53_MENOS='Rebaja al cobrar';
+let _v53Dest=null, _v53On=0;
+function v53Cic(co,u,M){ const due=co||(u&&(u.entero||u.inq)); return due&&due.ciclos&&due.ciclos[M]||null; }
+function v53PonCic(co,u,M,x){ const due=co||(u&&(u.entero||u.inq)); if(!due||!due.ciclos||!due.ciclos[M]) return; due.ciclos=Object.assign({},due.ciclos,{[M]:Object.assign({},due.ciclos[M],x)}); due._upd=Date.now(); }
+// Renta de los días del mes que quedan después del fin del contrato (si no ha avisado de que se va)
+function v53Dias(co,M){ if(!co||co.pisoEntero||co.salida||co.liq38||(co.llaves&&co.llaves.L)) return null; const fin=v4FinCobro(co), dN=v4FinMes(M+'-01'), F=v4F(co); if(!fin||!F||fin.slice(0,7)!==M||fin>=dN) return null;
+  const dm=v4DiasMes(M); let s=0; for(let d=F>M+'-01'?F:M+'-01'; d<=dN; d=fxAdd(d,1)) s+=v4RentaDia(co,d>fin?fin:d)/dm;
+  const ya=v12AlqRecs(co,M).filter(p=>p.mas53).reduce((t,p)=>t+(+p.imp||0),0), imp=v12R2(Math.round(s*100)/100-v4RentaMes(co,M)-ya); return imp>0.004?{imp, d:fxAdd(fin,1), h:dN, fin}:null; }
+function v53SigAlq(co,u,M){ const ms=v4MesSig(M); try{ if(co){ if(!(v4RentaMes(co,ms)>0)) return null; const ls=v12PendCobroCo(co,ms).filter(l=>v12EsAlq(l)&&l.mes===ms); return ls.length?{M:ms, keys:ls.map(l=>l.key), imp:v12R2(ls.reduce((s,l)=>s+l.imp,0))}:null; }
+    const us=u&&v12UnidadMes(u.key,ms); if(!us||us.co) return null; const ls=v12PendCobroInq(us,ms).filter(l=>v12EsAlq(l)&&l.mes===ms); return ls.length?{M:ms, keys:ls.map(l=>l.key), imp:v12R2(ls.reduce((s,l)=>s+l.imp,0)), u:us}:null; }catch(e){ console.warn('v53 siguiente',e); return null; } }
+// Qué puede ser lo que ha pagado de más y qué se propone
+function v53Ops(co,u,M,dif,libres){ const op=[]; let def=''; const lib=v12R2((libres||[]).reduce((s,l)=>s+l.imp,0)), dd=v53Dias(co,M), sg=v53SigAlq(co,u,M);
+  if((libres||[]).length&&lib>0.004&&dif>=lib-0.02){ op.push(['lin','Lo que estaba sin marcar ('+libres.map(l=>String(l.con).toLowerCase()).join(', ')+')']); if(Math.abs(dif-lib)<=0.02) def='lin'; }
+  if(dd&&dif>0.004){ op.push(['dias','Renta del '+v4DM(dd.d)+' al '+v4DM(dd.h)+' (prórroga)']); if(!def&&dif>1) def='dias'; }
+  if(sg&&dif>0.004){ op.push(['sig','A cuenta de la renta de '+v4MesNom(sg.M)]); if(!def&&dif>=sg.imp-0.011) def='sig'; }
+  op.push(['ing','Cobrado de más en '+v4MesNom(M)]); return {op, def:def||'ing', dd, sg, lib}; }
+
+// ── Guardar la diferencia ──
+function v53Rec(r,M,imp,o,con,tipo,notas,dd){ const b=(r.ids||[]).map(v49P).filter(p=>p&&!v12EsDep(p)), a=b.find(p=>v12EsAlq(p)&&p.mes===M)||b[0]||v49P((r.ids||[])[0]); if(!a) return null;
+  const p={id:uid(), inqId:a.inqId, con, mes:M, imp:v12R2(imp), estado:'pagado', fecha:a.fecha, cobTs:a.cobTs, notas, mas53:dd?{tipo,d:dd.d,h:dd.h}:{tipo}, _upd:Date.now()}; if(a.coId) p.coId=a.coId; else if(o&&o.coId) p.coId=o.coId; if(a.propId) p.propId=a.propId; p.cicloMes=a.cicloMes||M; p.v12Ciclo=true;
+  if(a.ctaId){ p.ctaId=a.ctaId; if(a.v12Cta) p.v12Cta=true; } if(a.medio){ p.medio=a.medio; if(a.v12Med) p.v12Med=true; } D.pagos.push(p); (r.ids=r.ids||[]).push(p.id); return p; }
+function v53Mas(co,u,M,r,o,dest){ let s=v12R2(r.sobra); if(!(s>0.004)) return; const X=v53Ops(co,u,M,s,[]), base=Object.assign({},o,{coId:co?co.id:''}), hecho=[]; if(!X.op.some(x=>x[0]===dest)) dest=X.def;
+  if(dest==='dias'&&X.dd){ const v=Math.min(s,X.dd.imp); if(v53Rec(r,M,v,base,'Alquiler'+V12_RESTO,'dias','Renta del '+v4F2(X.dd.d)+' al '+v4F2(X.dd.h)+': el contrato acababa el '+v4F2(X.dd.fin),X.dd)) hecho.push(['dias',v]); s=v12R2(s-v); }
+  else if(dest==='sig'&&X.sg){ const g=X.sg, d0=_v53Dest; _v53Dest={}; try{ const x=co?v12AplicarCobro(co,g.M,{orden:o.orden, imp:s, cta:o.cta, medio:o.medio, just:o.just, justName:o.justName, sel:g.keys, rapido:false}):v12AplicarCobroInq(g.u,g.M,{fecha:o.fecha, orden:'', email:'', imp:s, cta:o.cta, medio:o.medio, just:o.just, justName:o.justName, sel:g.keys, rapido:false});
+      const t0=(v49P((r.ids||[])[0])||{}).cobTs; (x.ids||[]).forEach(id=>{ r.ids.push(id); const p=v49P(id); if(p){ if(t0) p.cobTs=t0; p.sig53=M; } }); hecho.push(['sig',s]); s=0; } finally{ _v53Dest=d0; } }
+  if(s>0.004&&v53Rec(r,M,s,base,V53_MAS,'ing','Pagó más de lo previsto')) hecho.push(['ing',s]);
+  r.mas53=hecho; r.sobra=0; }
+function v53Envuelve(prev,esCo){ return function(a,M,o){ const co=esCo?a:null, u=esCo?null:a, d=_v53Dest||{}; _v53On++;
+  try{ let r; const pide=o.imp!==null&&o.imp!==undefined&&o.imp!=='';
+    if(pide&&d.falta==='per'){ r=prev.call(this,a,M,Object.assign({},o,{imp:null})); const f=v12R2(r.esperado-v12R2(o.imp)); r.imp=v12R2(o.imp); if(f>0.004) v53Rec(r,M,-f,{coId:co?co.id:''},V53_MENOS,'per','Se le perdona lo que faltaba'); else if(f<-0.004){ r.sobra=-f; v53Mas(co,u,M,r,o,d.mas); } v53PonCic(co,u,M,{importePagado:r.imp, mas53:true}); }
+    else { r=prev.apply(this,arguments); if(r&&r.sobra>0.004) v53Mas(co,u,M,r,o,d.mas); if(r&&pide&&v12R2(o.imp)>r.esperado+0.004) v53PonCic(co,u,M,{mas53:true}); }
+    if(r&&(r.mas53||d.falta==='per')){ v37Reset(); try{ _v22Cache=null; }catch(e){} if(co) co._upd=Date.now(); _v53On++; try{ saveAndSync(); }finally{ _v53On--; } try{ v4RefrescarAvisos(); }catch(e){} }
+    return r; } finally{ _v53On--; } }; }
+v12AplicarCobro=v53Envuelve(v12AplicarCobro,true); v12AplicarCobroInq=v53Envuelve(v12AplicarCobroInq,false);
+
+// ── Ventana de cobro ──
+function v53Libres(){ const x=_v12Cobro; return x?x.lineas.filter((l,i)=>{ const c=$i('v12c-l'+i); return c&&!c.checked&&!v12EsDep(l)&&l.imp>0; }):[]; }
+v12CobroCalc=(function(prev){ return function(){ const r=prev.apply(this,arguments); try{ v53Pintar(); }catch(e){ console.warn('v53 ventana',e); } return r; }; })(v12CobroCalc);
+function v53Pintar(){ const x=_v12Cobro, s=x&&x.edita&&x.edita.sim; if(!s) return v53Pinta(); const g=[D.pagos,D.conts,D.inqs]; try{ D.pagos=s.p; D.conts=s.c; D.inqs=s.i; v37Reset(); return v53Pinta(); } finally{ D.pagos=g[0]; D.conts=g[1]; D.inqs=g[2]; v37Reset(); } }
+function v53Pinta(){ const x=_v12Cobro, b=$i('v12c-res'); if(!x||!b) return; let c=$i('v53-dif'); if(!c){ c=document.createElement('div'); c.id='v53-dif'; c.className='fgf'; const im=$i('v12c-imp'), g=im&&im.closest('.fgrp'), mov=g&&window.matchMedia&&window.matchMedia('(max-width:768px)').matches; (mov?g:b).insertAdjacentElement('afterend',c); }
+  const dif=+x.dif53||0, u=v12Unidad(x.key), co=u&&u.co, s0=$i('v53-dest'), toc=s0&&s0.dataset.toc?s0.value:x.edita&&Math.abs(x.pag53-x.edita.tot)<0.005?x.edita.tipo:'', tc=!!(s0&&s0.dataset.toc); if(u&&!co){ const y=v12UnidadMes(x.key,x.M); if(y) Object.assign(u,y); }
+  c.style.display=Math.abs(dif)<0.005?'none':''; if(Math.abs(dif)<0.005){ c.innerHTML=''; return; } const varios=x.v42n>1, M=varios?x.v42.meses[x.v42n-1].M:x.M;
+  const sel=(id,ops,v)=>'<select id="'+id+'" onchange="this.dataset.toc=\'1\';v53Pintar()"'+(tc?' data-toc="1"':'')+' style="width:100%;margin-top:6px;padding:9px 10px;font-family:inherit;font-size:13px;border:1px solid var(--line2);border-radius:8px;background:var(--card);color:var(--ink);">'+ops.map(([k,t])=>'<option value="'+k+'"'+(k===v?' selected':'')+'>'+v4Esc(t)+'</option>').join('')+'</select>';
+  const caja=(col,h)=>'<div style="margin-top:8px;padding:10px 12px;border-radius:9px;background:rgba('+col+',.08);border:1px solid rgba('+col+',.35);font-size:12px;line-height:1.55;">'+h+'</div>';
+  if(dif>0){ const X=v53Ops(co,u,M,dif,varios?[]:v53Libres()), v=toc&&X.op.some(o=>o[0]===toc)?toc:X.def; let n='';
+    if(v==='dias'){ const de=v12R2(dif-X.dd.imp); n='Su contrato acaba el '+v4F2(X.dd.fin)+' y el mes entero son '+v4E2(X.dd.imp)+'&nbsp;€ más.'+(de>0.004?' Los '+v4E2(de)+'&nbsp;€ restantes cuentan como cobrado de más.':'')+' Cuando metas la prórroga, no se le volverá a pedir. Si al final se va, la app te dirá que se lo devuelvas.'; }
+    else if(v==='sig') n='Se apunta en '+v4MesNom(X.sg.M)+(dif<X.sg.imp-0.004?': le quedarán por pagar '+v4E2(v12R2(X.sg.imp-dif))+'&nbsp;€ de esa renta.':dif>X.sg.imp+0.004?' y los '+v4E2(v12R2(dif-X.sg.imp))+'&nbsp;€ restantes, detrás.':', que queda pagada entera.');
+    else if(v==='lin') n='Se marcan como cobradas con este pago.';
+    else n=dif>=1?'Suma en lo cobrado de '+v4MesNom(M)+'. Si ha sido un error suyo, ese dinero es suyo y hay que devolvérselo o descontárselo (art. 1.895 CC): elige «a cuenta» si es el caso.':'Suma en lo cobrado de '+v4MesNom(M)+'.';
+    c.innerHTML=caja('16,185,129','<strong>Se guardan los '+v4E2(x.pag53)+'&nbsp;€ que ha pagado.</strong> ¿Qué son los '+v4E2(dif)+'&nbsp;€ de más?'+sel('v53-dest',X.op,v)+'<div style="margin-top:6px;color:var(--ink2);">'+n+'</div>'); }
+  else { const f=-dif, puede=!varios&&x.pag53>0.004, v=puede&&toc==='per'?'per':'pend';
+    c.innerHTML=caja('217,119,6','<strong>Se guardan los '+v4E2(x.pag53)+'&nbsp;€ que ha pagado.</strong> ¿Qué haces con los '+v4E2(f)+'&nbsp;€ que faltan?'+sel('v53-dest',puede?[['pend','Quedan pendientes'],['per','Se los perdono: el mes queda pagado']]:[['pend','Quedan pendientes']],v)); } }
+v12GuardarCobro=(function(prev){ return function(){ const x=_v12Cobro, s=$i('v53-dest'); if(!x) return prev.apply(this,arguments);
+  const dif=+x.dif53||0, v=s?s.value:''; if(v==='lin'){ x.lineas.forEach((l,i)=>{ const c=$i('v12c-l'+i); if(c&&!v12EsDep(l)) c.checked=true; }); v12CobroCalc(); }
+  let ts=0; if(x.edita){ const mal=v53Mal(x); if(mal){ v4Msg('v12c-res',mal,'r'); return; } ts=x.edita.ts; _v53On++; const t0=toast; toast=()=>{}; try{ v12Deshacer(x.key,x.M,true); }finally{ toast=t0; _v53On--; } }
+  _v53Dest=dif>0?{mas:v==='lin'?undefined:v}:dif<0?{falta:v}:null; const antes=new Set((D.pagos||[]).filter(v12Pag).map(p=>p.id)); let r; try{ r=prev.apply(this,arguments); } finally{ _v53Dest=null; }
+  // Corregir un cobro no cambia el momento en que entró: si el saldo se fijó con el banco después, sigue contando antes
+  if(ts&&!_v12Cobro){ (D.pagos||[]).forEach(p=>{ if(v12Pag(p)&&!antes.has(p.id)) p.cobTs=ts; }); v37Reset(); try{ _v22Cache=null; }catch(e){} saveAndSync(); v12RefrescarPagos(); }
+  return r; }; })(v12GuardarCobro);
+function v53Mal(x){ if(!v12CobroSel().length) return 'Marca al menos una línea.'; const i=gi('v12c-imp'), n=i===''?0:v12R2(String(i).replace(',','.')); if(!(n>=0)) return 'El importe no es válido.'; const j=$i('v12c-just-data')?gi('v12c-just-data'):''; if(j&&!/^(drive:|data:)/.test(j)) return 'El justificante aún se está subiendo: espera un momento.';
+  if($i('v12c-orden')){ const o=gi('v12c-orden'), e=$i('v12c-email')?gi('v12c-email'):''; if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(o)) return 'Indica la fecha y la hora del pago.'; if(e&&o<e) return 'La orden de pago no puede ser anterior al envío del email. Revisa las fechas.'; } else if(!/^\d{4}-\d{2}-\d{2}$/.test(gi('v12c-fecha'))) return 'Indica la fecha del cobro.'; return ''; }
+
+// Lo que ese mismo pago dejó a cuenta del mes siguiente (y del otro, si llegó)
+function v53Sig(co,u,M,ts){ const ids=co?v38Ids(co):[String(u&&u.inqId)], mio=p=>p.coId&&co?p.coId===co.id:ids.includes(String(p.inqId)), T=ts||[...new Set((D.pagos||[]).filter(p=>v12Pag(p)&&mio(p)&&(p.cicloMes===M||(!p.cicloMes&&p.mes===M))).map(p=>+p.cobTs||0))], a=(D.pagos||[]).filter(p=>v12Pag(p)&&p.sig53===M&&mio(p)&&T.includes(+p.cobTs||0)); let o=a.slice(); [...new Set(a.map(p=>p.mes))].filter(m=>m>M).forEach(m=>{ o=o.concat(v53Sig(co,u,m,T)); }); return [...new Set(o)]; }
+// ── «✏️ Importe»: corregir un cobro ya registrado ──
+function v53Cobro(key,M){ const u=v12UnidadMes(key,M); if(!u) return null; const co=u.co, ids=co?v38Ids(co):[]; const ps=(D.pagos||[]).filter(p=>v12Pag(p)&&!p.qd51&&(p.cicloMes===M||(!p.cicloMes&&p.mes===M))&&(co?(p.coId===co.id||ids.includes(String(p.inqId)))&&v12RecDeCo(p,co,p.mes):v12UnidadKey(p,p.mes)===key)); v53Sig(co,u,M).forEach(p=>{ if(!ps.includes(p)) ps.push(p); }); return {u, co, ps, tot:v12R2(ps.reduce((s,p)=>s+(+p.imp||0),0))}; }
+function v53Editar(key,M){ const X=v53Cobro(key,M); if(!X||!X.ps.length){ toast('No hay ningún cobro que corregir',false); return; } const {ps,co,u}=X;
+  const sal=ps.find(v38EsDeSalida); if(sal){ v38Bloqueo(sal); return; }
+  if(ps.some(p=>p.movId)){ toast('Este cobro está unido a una entrada del banco: el importe es el de esa entrada. Cámbialo en 🔗 Cobros y cuentas',false); return; }
+  const tss=[...new Set(ps.map(p=>+p.cobTs||0))].sort((a,b)=>a-b); if(tss[tss.length-1]-tss[0]>10000){ toast('Este mes tiene cobros en momentos distintos: deshazlo y vuelve a registrarlos',false); return; }
+  const a=ps.find(p=>v12EsAlq(p))||ps[0], cic=Object.assign({},v53Cic(co,u,M)||{}), ids=ps.map(p=>p.id), jus=ps.find(p=>p.v12Just&&p.pdfData);
+  // Se prepara la ventana como si estuviera sin cobrar, sin tocar nada hasta que guardes
+  const g={p:D.pagos, c:D.conts, i:D.inqs, d:D._del, s:saveAndSync, t:toast, r:v12RefrescarPagos, v:v4RefrescarAvisos, k:v4Guardar}, cl=x=>JSON.parse(JSON.stringify(x||[])); let ok=false, sim=null; _v53On++;
+  try{ D.pagos=cl(g.p); D.conts=cl(g.c); D.inqs=cl(g.i); D._del=Object.assign({},g.d||{}); saveAndSync=toast=v12RefrescarPagos=v4RefrescarAvisos=v4Guardar=()=>{}; v37Reset(); v12Deshacer(key,M,true); _v12Cobro=null; v12Cobro(key,M,ids); ok=!!_v12Cobro; sim={p:D.pagos,c:D.conts,i:D.inqs}; }
+  catch(e){ console.warn('v53 editar',e); }
+  finally{ D.pagos=g.p; D.conts=g.c; D.inqs=g.i; if(g.d) D._del=g.d; else delete D._del; saveAndSync=g.s; toast=g.t; v12RefrescarPagos=g.r; v4RefrescarAvisos=g.v; v4Guardar=g.k; v37Reset(); try{ _v22Cache=null; }catch(e){} _v53On--; }
+  if(!ok){ toast('No se puede corregir aquí: deshazlo y vuelve a registrarlo',false); return; }
+  const x=_v12Cobro, pon=(id,v,m)=>{ const e=$i(id); if(e){ e.value=v; if(m) e.dataset.manual='1'; } }; const m0=ps.find(p=>p.mas53), tp=ps.some(p=>p.sig53)?'sig':m0?m0.mas53.tipo:''; x.edita={ts:tss[tss.length-1]||0, sim, tipo:tp, tot:X.tot};
+  // Corregir es solo de este mes: sin el selector de varios meses
+  { const z=$i('v42-adel'); if(z) z.remove(); delete x.v42; x.v42n=1; const T=x.edita.ts, inq=co?v38Ids(co):[String(u.inqId)], ot=(D.pagos||[]).filter(p=>v12Pag(p)&&!ps.includes(p)&&inq.includes(String(p.inqId))&&p.cobTs&&Math.abs(p.cobTs-T)<=10000&&!v12EsDep(p)); if(ot.length){ const n=document.createElement('div'); n.id='v53-otros'; n.style.cssText='margin:0 0 10px;padding:9px 11px;border-radius:9px;background:var(--bg);font-size:12px;line-height:1.5;'; n.innerHTML='Ese pago cubrió también '+v4Esc([...new Set(ot.map(p=>v4MesNom(p.mes)))].join(' y '))+' ('+v4E2(ot.reduce((s,p)=>s+(+p.imp||0),0))+'&nbsp;€). Aquí corriges solo lo apuntado en '+v4Esc(v4MesNom(M))+'.'; const r0=$i('v12c-res'); if(r0) r0.insertAdjacentElement('beforebegin',n); } }
+  const h=document.querySelector('#m-v4 h2'); if(h) h.textContent='✏️ Corregir el cobro'; const bt=document.querySelector('#m-v4 .modal-footer .btn-primary'); if(bt) bt.textContent='Guardar los cambios';
+  if(cic.orden) pon('v12c-orden',cic.orden); if(cic.email) pon('v12c-email',cic.email); pon('v12c-fecha',a.fecha||v4Hoy()); if($i('v12c-hora')&&cic.orden) pon('v12c-hora',String(cic.orden).slice(11,16)); if(a.medio) pon('v12c-medio',a.medio); if(a.v12Cta&&a.ctaId) pon('v12c-cta',String(a.ctaId),true);
+  const rp=$i('v12c-rap'); if(rp){ rp.checked=!!cic.dto; rp.dataset.manual='1'; } if(jus){ pon('v12c-just-data',jus.pdfData); pon('v12c-just-name',jus.pdfName||''); const z=document.querySelector('#v12c-just-zone .pdf-upload-label'); if(z) z.textContent='📎 '+(jus.pdfName||'justificante')+' (ya adjunto)'; }
+  pon('v12c-imp',X.tot.toFixed(2),true); try{ v21MedioCobro(); }catch(e){} v12CobroCalc(); setTimeout(()=>{ const e=$i('v12c-imp'); if(e) try{ e.scrollIntoView({block:'center'}); e.focus(); e.select(); }catch(z){} },60); }
+v12HtmlUnidad=(function(prev){ return function(u,M,hoy){ let h=prev.apply(this,arguments); try{ const cf=u.co&&!u.co.salida&&v4FinCobro(u.co); if(cf&&u.L.some(l=>l.rec&&l.rec.mas53&&l.rec.mas53.tipo==='dias'&&l.rec.mas53.d>cf)) h=h.replace('↩️ A devolver en la entrega de llaves:','📄 Falta meter la prórroga. Si al final se va el '+v4F2(cf)+', a devolver en la entrega de llaves:'); if(!u.L.some(l=>l.pag&&!v12EsDep(l))||(u.recs||[]).some(p=>v12Pag(p)&&v38EsDeSalida(p))) return h; return h.replace('>↩ Deshacer</button>','>↩ Deshacer</button><button class="btn btn-ghost btn-xs v53-ed" title="Corregir lo que ha pagado" onclick="v53Editar(\''+u.key+'\',\''+M+'\')">✏️ Importe</button>'); }catch(e){ return h; } }; })(v12HtmlUnidad);
+
+// ── Deshacer: la diferencia no se queda como deuda ──
+function v53Limpia(co,u,M){ const ids=co?v38Ids(co):[String(u&&u.inqId)], n=(D.pagos||[]).length; D.pagos=(D.pagos||[]).filter(p=>!(p.mas53&&!v12Pag(p)&&(p.coId&&co?p.coId===co.id:ids.includes(String(p.inqId))))); v53PonCic(co,u,M,{mas53:undefined}); return n!==D.pagos.length; }
+v12Deshacer=(function(prev){ return function(key,M,sinConfirmar){ let u=null, sg=[]; try{ u=v12Unidad(key); if(u&&u.inqId&&!u.co){ const e=v14CoEnteroInq(u.inqId,M); if(e) u.entero=e; else if(!u.inq) u.inq=v4Inq(u.inqId); } if(u) sg=v53Sig(u.co,u,M); }catch(e){ console.warn('v53 deshacer',e); }
+  if(sg.length&&!sinConfirmar&&typeof confirm==='function'){ if(!confirm('¿Deshacer el cobro de '+v12MesTxt(M)+' de '+u.nom+'? Las líneas cobradas vuelven a quedar pendientes, también lo apuntado a cuenta de '+[...new Set(sg.map(p=>v4MesNom(p.mes)))].join(' y ')+' ('+v4E2(sg.reduce((s,p)=>s+(+p.imp||0),0))+' €).')) return; sinConfirmar=true; }
+  const c0=u&&v53Cic(u.co,u,M), T=sg.length?+sg[0].cobTs:0; _v53On++; let r; try{ r=prev.call(this,key,M,sinConfirmar); } finally{ _v53On--; }
+  try{ const c1=u&&v53Cic(u.co,u,M); if(!u||(c0&&c0.orden&&c1&&c1.orden)) return r; let c=false; // cancelado o bloqueado: no se toca nada
+    if(sg.length){ sg.forEach(p=>{ if(!D.pagos.includes(p)||!v12Pag(p)) return; p.estado='pendiente'; p.fecha=''; delete p.fechaOrden; delete p.cobTs; delete p.sig53; if(p.v12Cta){ delete p.ctaId; delete p.v12Cta; } if(p.v12Ciclo){ delete p.cicloMes; delete p.v12Ciclo; } v21DesmarcarCobro(p); p._upd=Date.now(); });
+      [...new Set(sg.map(p=>p.mes))].forEach(m=>{ const X=v53Cic(u.co,u,m); if(X&&X.orden&&!v53Pagado(u.co,u,m)) v53PonCic(u.co,u,m,{orden:undefined,importePagado:undefined,dto:undefined,esperado:undefined,cta:undefined,mas53:undefined}); }); v12Fusionar(); c=true; }
+    if(v53Limpia(u.co,u,M)) c=true; if(c){ v37Reset(); try{ _v22Cache=null; }catch(e){} _v53On++; try{ saveAndSync(); }finally{ _v53On--; } v12RefrescarPagos(); } }catch(e){ console.warn('v53 deshacer',e); } return r; }; })(v12Deshacer);
+function v53Pagado(co,u,M){ const ids=co?v38Ids(co):[String(u&&u.inqId)]; return (D.pagos||[]).some(p=>v12Pag(p)&&!v12EsDep(p)&&(p.coId&&co?p.coId===co.id:ids.includes(String(p.inqId)))&&(p.cicloMes===M||(!p.cicloMes&&p.mes===M))); }
+v12DeshacerRec=(function(prev){ return function(id){ const p=(D.pagos||[]).find(x=>x.id==id); if(p&&p.mas53&&v12Pag(p)){ D.pagos=D.pagos.filter(x=>x!==p); v37Reset(); try{ _v22Cache=null; }catch(e){} saveAndSync(); v12RefrescarPagos(); toast('Quitado: '+v4E2(p.imp)+' €'); return; }
+  const M=p&&v12EsAlq(p)?p.mes:'', cta=p&&p.cobTs, r=prev.apply(this,arguments); if(M&&(D.pagos||[]).some(x=>x.mas53&&x.mes===M&&x.inqId==p.inqId&&x.cobTs===cta)){ D.pagos=D.pagos.filter(x=>!(x.mas53&&x.mes===M&&x.inqId==p.inqId&&x.cobTs===cta)); v37Reset(); saveAndSync(); v12RefrescarPagos(); } return r; }; })(v12DeshacerRec);
+
+// ── Prórroga con el último mes ya cobrado por días: falta la renta del resto del mes ──
+function v53FaltaPro(co,M){ if(!co||co.pisoEntero) return 0; const pr=v4Prorroga(co), f0=co.fin||''; if(!pr||!f0||f0.slice(0,7)!==M||f0>=v4FinMes(M+'-01')||co.liq38) return 0; const R=v12AlqRecs(co,M); if(!R.some(v12Pag)) return 0; const f=v12R2(v4RentaMes(co,M)-R.reduce((s,p)=>s+(+p.imp||0),0)); return f>0.011?f:0; }
+function v53VirPro(co,M,f){ return {inqId:v4PagadorInq(co), coId:co.id, con:'Alquiler'+V12_RESTO, mes:M, imp:f, estado:'pendiente', fecha:'', notas:'Renta del '+v4DM(fxAdd(co.fin,1))+' al '+v4DM(v4FinMes(M+'-01'))+' (prórroga)', mas53:{tipo:'dias',d:fxAdd(co.fin,1),h:v4FinMes(M+'-01')}}; }
+v12Lineas=(function(prev){ return function(u,M){ const L=prev.apply(this,arguments); try{ const f=u&&u.co?v53FaltaPro(u.co,M):0; if(f){ L.push({key:'v:pro53', virtual:true, con:'Alquiler'+V12_RESTO, mes:M, imp:f, pag:false, pro53:true}); const o=l=>l.con==='Alquiler'?0:l.con==='Alquiler'+V12_RESTO?1:2; L.sort((a,b)=>o(a)-o(b)); } }catch(e){ console.warn('v53 prórroga',e); } return L; }; })(v12Lineas);
+v12PendCobroCo=(function(prev){ return function(co,M){ const out=prev.apply(this,arguments); try{ const f=v53FaltaPro(co,M); if(f) out.unshift({key:'v:pro53', virtual:v53VirPro(co,M,f), con:'Alquiler'+V12_RESTO, mes:M, imp:f, pro53:true}); }catch(e){ console.warn('v53 prórroga',e); } return out; }; })(v12PendCobroCo);
+
+// ── Textos y resultados ──
+v12TxtLinea=(function(prev){ return function(u,l,M){ try{ const co=u&&u.co, m=l&&l.rec&&l.rec.mas53; if(l&&l.pro53) return 'Renta del '+v4DM(fxAdd(co.fin,1))+' al '+v4DM(v4FinMes(M+'-01'))+' (prórroga)';
+    if(m&&m.tipo==='dias'&&m.d){ const f=co&&v4FinCobro(co); return 'Renta del '+v4DM(m.d)+' al '+v4DM(m.h)+(f&&f<m.d?' (contrato por prorrogar)':''); }
+    if(co&&l&&l.con==='Alquiler'&&l.mes===M){ const F=v4F(co), a=F>M+'-01'?F:M+'-01', x=(D.pagos||[]).find(p=>p.mas53&&p.mas53.tipo==='dias'&&p.mas53.d&&p.mes===M&&(p.coId===co.id||p.inqId==v4PagadorInq(co))), d=x?x.mas53.d:v53FaltaPro(co,M)?fxAdd(co.fin,1):''; if(d) return 'Renta del '+v4DM(a)+' al '+v4DM(fxAdd(d,-1)); }
+    if(m&&m.tipo==='ing') return V53_MAS; if(m&&m.tipo==='per') return V53_MENOS+' (se le perdona)'; }catch(e){} return prev.apply(this,arguments); }; })(v12TxtLinea);
+v50Etq=(function(prev){ return function(p){ return p&&p.mas53?(p.mas53.tipo==='ing'?'de más':p.mas53.tipo==='per'?'rebaja':'renta resto del mes'):prev.apply(this,arguments); }; })(v50Etq);
+v50Orden=(function(prev){ return function(p){ return p&&p.mas53&&p.mas53.tipo!=='dias'?8:prev.apply(this,arguments); }; })(v50Orden);
+v22Lineas=(function(prev){ return function(){ const L=prev.apply(this,arguments); try{ if(L&&!L.__v53){ const ids=new Set((D.pagos||[]).filter(p=>p&&p.mas53).map(p=>String(p.id))); if(ids.size) L.forEach(l=>{ if(l.src==='pago'&&l.t==='otr'&&ids.has(String(l.id))) l.t='ren'; }); Object.defineProperty(L,'__v53',{value:true}); } }catch(e){ console.warn('v53 líneas',e); } return L; }; })(v22Lineas);
+
+// ── Recuperar lo que se registró de más antes de esta versión ──
+let _v53Hechos=null;
+function v53Avisa(n){ const H=_v53Hechos; if(!H||!H.length) return; if(document.querySelector('.modal-overlay.open')&&(n||0)<40){ setTimeout(()=>v53Avisa((n||0)+1),1500); return; } _v53Hechos=null;
+  v4Modal('✓ Cobros puestos al día','<div style="font-size:13px;line-height:1.6;">Estos inquilinos pagaron más de lo que la app calculaba y solo constaba lo calculado. Ahora consta <strong>lo que escribiste</strong> en Pagos, en la cuenta y en los resultados:</div>'+H.map(h=>'<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;margin-top:8px;padding:9px 11px;border-radius:9px;background:rgba(16,185,129,.08);border:1px solid rgba(16,185,129,.3);font-size:12.5px;line-height:1.45;"><span style="min-width:0;"><strong>'+v4Esc(h.nom)+'</strong> · '+v4Esc(v4MesNom(h.M))+'<br><span style="color:var(--ink3);font-size:11.5px;">'+(h.det.map(v4Esc).join(' · '))+'</span></span><span class="mono" style="white-space:nowrap;text-align:right;">'+v4E2(h.antes)+' → <strong>'+v4E2(h.total)+'&nbsp;€</strong></span></div>').join('')+'<div style="font-size:11.5px;color:var(--ink3);margin-top:10px;line-height:1.5;">Si algún importe no es el que recibiste, corrígelo en Pagos con «✏️ Importe».</div>','<button class="btn btn-primary" onclick="closeM(\'m-v4\')">Entendido</button>'); }
+function v53Recuperar(){ if(_v53On) return []; const hechos=[]; _v53On++;
+  try{ const uno=(co,u,M,c)=>{ if(!c||c.mas53||!c.orden||!/^\d{4}-\d{2}$/.test(M)) return; const s=v12R2((+c.importePagado||0)-(+c.esperado||0)); if(!(s>0.004)||!(+c.esperado>0)) return;
+        const f=String(c.orden).slice(0,10), ids=co?v38Ids(co):[String(u.inqId)]; let ps=(D.pagos||[]).filter(p=>v12Pag(p)&&!p.mas53&&!v38EsDeSalida(p)&&p.fecha===f&&(p.cicloMes===M||(!p.cicloMes&&p.mes===M))&&(p.coId&&co?p.coId===co.id:ids.includes(String(p.inqId)))); if(!ps.length) return;
+        const t=Math.max(...ps.map(p=>+p.cobTs||0)); if(t) ps=ps.filter(p=>Math.abs((+p.cobTs||0)-t)<=10000); if(ps.some(p=>p.movId)||Math.abs(v12R2(ps.reduce((x,p)=>x+(+p.imp||0),0))-c.esperado)>0.011) return;
+        if((D.pagos||[]).some(p=>p.mas53&&v12Pag(p)&&p.fecha===f&&(p.cicloMes||p.mes)===M&&(p.coId&&co?p.coId===co.id:ids.includes(String(p.inqId))))) return; // La diferencia ya estaba apuntada a mano como cobro suelto: no se suma otra vez
+        if((D.pagos||[]).some(p=>v12Pag(p)&&!ps.includes(p)&&!v12EsAlq(p)&&!v12EsDep(p)&&Math.abs((+p.imp||0)-s)<0.006&&p.fecha>=f&&(p.cobTs||t)>=t&&ids.includes(String(p.inqId)))){ v53PonCic(co,u,M,{mas53:true}); return; }
+        const det=[], antes=new Set(D.pagos.map(p=>p.id)), r={ids:ps.map(p=>p.id), sobra:s}, a=ps.find(p=>v12EsAlq(p))||ps[0], o={orden:c.orden, fecha:f, cta:a.v12Cta?a.ctaId:'', medio:a.medio, coId:co?co.id:''};
+        // Si ya metiste la prórroga, lo primero que paga es la renta que faltaba
+        const fp=co?v53FaltaPro(co,M):0; if(fp){ const v=Math.min(fp,s), p=v53Rec(r,M,v,o,'Alquiler'+V12_RESTO,'dias','Renta del '+v4F2(fxAdd(co.fin,1))+' al '+v4F2(v4FinMes(M+'-01'))+' (prórroga)',{d:fxAdd(co.fin,1),h:v4FinMes(M+'-01')}); if(p) r.sobra=v12R2(s-v); }
+        if(r.sobra>0.004) v53Mas(co,u,M,r,o); { const nv=D.pagos.filter(p=>!antes.has(p.id)), mp={}; nv.forEach((p,i)=>{ mp[p.id]='r53-'+(co?co.id:u.inqId)+'-'+M+'-'+i; }); nv.forEach(p=>{ p.id=mp[p.id]; if(mp[p.restoDe]) p.restoDe=mp[p.restoDe]; }); nv.filter(v12Pag).forEach(p=>det.push((p.mas53&&p.mas53.tipo==='ing'?'pagado de más':p.mas53&&p.mas53.d?'renta del '+v4DM(p.mas53.d)+' al '+v4DM(p.mas53.h):String(p.con).toLowerCase()+' de '+v4MesNom(p.mes))+' '+v4E2(p.imp)+' €')); } v53PonCic(co,u,M,{mas53:true}); hechos.push({nom:co?v4NombresCompletos(co):u.nom, imp:s, M, antes:+c.esperado, total:+c.importePagado, det}); };
+    (D.conts||[]).forEach(co=>{ if(!co||!co.ciclos) return; const g=v12CoGest(co); Object.keys(co.ciclos).forEach(M=>{ if(g) uno(co,null,M,co.ciclos[M]); else if(co.pisoEntero){ const u=v12UnidadMes('inq:'+co.inqId,M); if(u) uno(null,u,M,co.ciclos[M]); } }); });
+    (D.inqs||[]).forEach(i=>{ if(!i||!i.ciclos||v12TieneCoGest(i.id)) return; Object.keys(i.ciclos).forEach(M=>{ const u=v12UnidadMes('inq:'+i.id,M); if(u) uno(null,u,M,i.ciclos[M]); }); });
+  }catch(e){ console.warn('v53 recuperar',e); } finally{ _v53On--; }
+  if(hechos.length){ v37Reset(); try{ _v22Cache=null; }catch(e){} _v53Hechos=(_v53Hechos||[]).concat(hechos); setTimeout(v53Avisa,900); }
+  return hechos; }
+v49Norm=(function(prev){ return function(){ let c=prev.apply(this,arguments); if(!_v53On&&v53Recuperar().length) c=true; return c; }; })(v49Norm);
 
 
 </script>
