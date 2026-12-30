@@ -4805,13 +4805,13 @@ function rCompras(){
       <td style="font-size:11px;white-space:nowrap;">${CP_ICONS[x.cat]||''} ${x.cat}</td>
       <td style="font-size:11px;">${v2TitularFila(x._origenGasto?'gasto':'compra',x.id,x)}</td>
       <td style="font-size:11px;color:var(--ink3);">${pr?pr.nom:(x.repartoTodos||x.repartoAuto?'<span style="color:var(--bl);">↔ Todos</span>':(Array.isArray(x.repartoProps)&&x.repartoProps.length?'<span style="color:var(--bl);">↔ Varios</span>':v2SinPisoFila(x._origenGasto?'gasto':'compra',x.id)))}${x.hab?`<br>Hab. ${x.hab}`:''}</td>
-      <td class="mono" style="font-weight:700;color:var(--acc);white-space:nowrap;">${eur(x.imp,2)}</td>
+      <td class="mono" style="font-weight:700;color:var(--acc);white-space:nowrap;">${eur(x.imp,2)}${v56Fila(x)}</td>
       <td style="font-size:10px;">${x.gar?(garOk?`<span class="badge badge-g">${fD(x.gar)}</span>`:`<span class="badge badge-r">Caducada</span>`):'–'}</td>
       <td>${v2BadgeFiscal(x._origenGasto?'gasto':'compra',x.id,x.ded)}</td>
       <td>${x.pdfData?`<button class="pdf-badge green" onclick="openPdf('${x.pdfData}','${x.pdfName||'factura.pdf'}')">📄 Ver</button>`:'<span style="font-size:10px;color:var(--ink3);">–</span>'}</td>
       <td style="display:flex;gap:4px;">${x._origenGasto
         ? `<button class="btn btn-secondary btn-xs" onclick="go(document.querySelector('.nav-item[data-s=\'gastos\']'))" title="Gestionar en Gastos">📉 En Gastos</button>`
-        : `<button class="btn btn-secondary btn-xs" onclick="editCompra('${x.id}')">✏️</button><button class="btn btn-danger btn-xs" onclick="delCompra('${x.id}')">🗑</button>`}</td>
+        : `${v56Bot(x)}<button class="btn btn-secondary btn-xs" onclick="editCompra('${x.id}')">✏️</button><button class="btn btn-danger btn-xs" onclick="delCompra('${x.id}')">🗑</button>`}</td>
     </tr>`);
   });
   tb.innerHTML=filas.join('');
@@ -10388,7 +10388,7 @@ function v2CalcAnyo(y,items,bolsa,cfg){
     while(d<=fin){
       if(d.getFullYear()===y){
         const iso=fxIso(d), s=serieAnual(p.id,y), ix=fxIdx(y,iso), c=s.dis[ix], tit=it.titular||c;
-        let f=(k==='H')?1:(it.hab?(habOcupada(p,it.hab,iso)?1:0):s.fac[ix]), m='';
+        let f=it.f56!=null?it.f56:(k==='H')?1:(it.hab?(habOcupada(p,it.hab,iso)?1:0):s.fac[ix]), m='';
         if(!s.adq[ix]){ f=0; m='Inmueble aún no adquirido'; }
         else if(!c){ f=0; m='Nadie tiene registrado el derecho a las rentas de este inmueble ese día (revisa 📜 Titularidad)'; }
         else if(tit!==c){ f=0; m='El gasto es de '+nombreC(tit)+', pero esos días las rentas las cobra '+nombreC(c); }
@@ -11698,7 +11698,7 @@ function v2DrUsufBox(){ const b=$i('dr-usuf-box'); if(b) b.style.display=['usufV
 // Art. 35.2 LIRPF: se minora en las amortizaciones. Los gastos del préstamo no forman parte del coste.
 function v2CostesInmueble(p,calc){
   const its=calc.items.filter(it=>it.propId===p.id);
-  const lista=k=>v2Unicos(its.filter(it=>it.catF===k)).map(it=>({con:it.con,imp:it.virt?its.filter(x=>x.src===it.src&&x.id===it.id).reduce((s,x)=>s+x.imp,0):it.imp,fecha:it.fecha,src:it.src,dup:it.dup}));
+  const lista=k=>v2Unicos(its.filter(it=>it.catF===k)).map(it=>({con:it.con,imp:it.virt||it.p56?its.filter(x=>x.src===it.src&&x.id===it.id&&x.catF===k).reduce((s,x)=>s+x.imp,0):it.imp,fecha:it.fecha,src:it.src,dup:it.dup}));
   const A=lista('A'), B=lista('B'), G=lista('G'), be=baseEdificio(p,calc.items);
   const sum=l=>l.filter(x=>!x.dup).reduce((s,x)=>s+x.imp,0);
   let dedAnyo=0, acum=0; Object.entries(calc.R).forEach(([c,r])=>{ const x=r.props[p.id]; if(x) dedAnyo+=x.amEd+x.amMej; });
@@ -12114,7 +12114,7 @@ function v7ValCoBase(co){
 // · Luz, agua y gas: máximo 1.200 € al año por persona, prorrateados por días de contrato; el exceso, arrendador.
 // · La suma de lo que paga cada habitación más la parte del arrendador da exactamente el importe (al céntimo).
 function v4EsInternet(con){ return /internet|wifi|fibra/i.test(con||''); }
-function v4TipoSum(con){ if(v4EsInternet(con)) return 'Internet'; if(/luz|electric/i.test(con||'')) return 'Luz'; if(/agua/i.test(con||'')) return 'Agua'; if(/gas/i.test(con||'')) return 'Gas'; return con||'Suministro'; }
+function v4TipoSum(con){ if(v4EsInternet(con)) return 'Internet'; if(/luz|electric/i.test(con||'')) return 'Luz'; if(/agua/i.test(con||'')) return 'Agua'; if(/gas(?!t)/i.test(con||'')) return 'Gas'; return con||'Suministro'; }
 function v4PersonasPiso(propId){
   const out=[], conInq=new Set();
   (D.conts||[]).forEach(co=>{ [co.inqId,co.inqId2].filter(Boolean).forEach(i=>conInq.add(i)); });
@@ -17691,7 +17691,7 @@ function v4CobradoTope(coId,n,excluir){
 // Cálculo de una factura: el reparto del contrato y lo que toca a cada contrato (o inquilino antiguo) de cada habitación
 function v18Calc(o,hoy){
   const x=o.x; window._v18Excl={id:x.id,key:o.key,ini:x.pIni};
-  let r; try{ r=v4Reparto(x.propId,o.tipo,x.pIni,x.pFin,+x.imp); } finally { window._v18Excl=null; }
+  let r; try{ r=v4Reparto(x.propId,o.tipo,x.pIni,x.pFin,v56Inq(x)); } finally { window._v18Excl=null; }
   if(!r) return null;
   const grupos=[];
   r.habs.forEach(h=>{
@@ -17732,7 +17732,7 @@ function v18Sync(hoy){
     if(mias.some(p=>v18Congelada(p,hoy))) return;                // ya cobrada o enviada: no se toca
     const c=v18Calc(o,hoy); if(!c) return;
     const quiero=new Map();
-    c.grupos.forEach(gr=>{ if(gr.fijo) return; const dest=v18Destino(gr.co,gr.inqId,hoy); if(dest.omitir) return; quiero.set(gr.id,v18Linea(o,c,gr,dest)); });
+    c.grupos.forEach(gr=>{ if(gr.fijo) return; const dest=v18Destino(gr.co,gr.inqId,hoy,o.x); if(dest.omitir) return; quiero.set(gr.id,v18Linea(o,c,gr,dest)); });
     // quitar o actualizar las que había
     mias.forEach(p=>{ const q=quiero.get(p.id);
       if(!q){ D.pagos=D.pagos.filter(z=>z!==p); cambios++; return; }
@@ -17867,10 +17867,10 @@ function v18HtmlFactura(o,hoy){
   return '<div style="border:1px solid var(--line);border-radius:var(--r2);margin-bottom:6px;background:var(--card);">'
     +'<div style="display:flex;align-items:center;gap:10px;padding:9px 12px;flex-wrap:wrap;cursor:pointer;" onclick="if(event.target.closest(\'button,select\'))return;_v18Abierta=(_v18Abierta===\''+id+'\'?null:\''+id+'\');v18PintarFacturas()">'
     +'<span style="font-size:16px;">'+(V18_ICO[o.tipo]||'⚡')+'</span>'
-    +'<div style="flex:1;min-width:200px;"><div style="font-size:12.5px;font-weight:600;">'+v4Esc(o.tipo||x.con||'Factura')+' · '+v4Esc(p?p.nom:'sin piso')+' <span class="mono" style="font-weight:700;margin-left:4px;">'+v4E2(+x.imp||0)+' €</span></div>'
+    +'<div style="flex:1;min-width:200px;"><div style="font-size:12.5px;font-weight:600;">'+v4Esc(o.tipo||x.con||'Factura')+' · '+v4Esc(p?p.nom:'sin piso')+' <span class="mono" style="font-weight:700;margin-left:4px;">'+v4E2(+x.imp||0)+' €</span>'+v56Sub(x)+'</div>'
     +'<div style="font-size:11px;color:var(--ink3);margin-top:1px;">'+per+' · '+v4Esc(x.emp||'')+(x.fecha?' · factura del '+v4F2(x.fecha):'')+'</div></div>'
     +'<div style="font-size:11.5px;color:'+e.col+';font-weight:600;max-width:340px;">'+e.ico+' '+v4Esc(e.txt)+'</div>'
-    +'<div style="display:flex;gap:6px;align-items:center;">'+acc+'<span style="color:var(--ink3);font-size:11px;">'+(abierta?'▴':'▾')+'</span></div></div>'
+    +'<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">'+v56Acc(o)+acc+'<span style="color:var(--ink3);font-size:11px;">'+(abierta?'▴':'▾')+'</span></div></div>'
     +(abierta?'<div style="padding:4px 12px 12px;">'+v18HtmlDetalle(o,hoy)+'</div>':'')+'</div>';
 }
 function v18HtmlDetalle(o,hoy){
@@ -17881,7 +17881,7 @@ function v18HtmlDetalle(o,hoy){
   const info=Object.assign({},o,{key:o.key||v18Key(x,o.tipo)}); const c=v18Calc(info,hoy);
   if(!c) return '<div style="font-size:11.5px;color:var(--rd);">No se puede calcular: revisa las fechas del periodo.</div>';
   const r=c.r, ls=(D.pagos||[]).filter(p=>p.rep&&p.rep.compraId===x.id), fija=ls.some(p=>v18Congelada(p,hoy));
-  const filas=c.grupos.map(gr=>{ const l=ls.find(p=>p.id===gr.id), dest=gr.fijo?null:v18Destino(gr.co,gr.inqId,hoy);
+  const filas=c.grupos.map(gr=>{ const l=ls.find(p=>p.id===gr.id), dest=gr.fijo?null:v18Destino(gr.co,gr.inqId,hoy,o.x);
     let d; if(gr.fijo) d='cuota fija de su ficha: no se le reparte';
     else if(l) d=(l.rep.liq?'liquidación de la fianza':'pago de '+v4MesNom(l.mes))+(l.estado==='pagado'?' · ✓ cobrado':l.cicloMes?' · 📧 enviado':'');
     else if(o.st==='auto'&&dest&&dest.omitir) d=dest.motivo==='liquidada'?'ya se liquidó su fianza: no se cobra':'sin pago donde añadirlo';
@@ -17896,7 +17896,7 @@ function v18HtmlDetalle(o,hoy){
   return '<div style="font-size:11px;color:var(--ink2);line-height:1.6;margin-bottom:6px;">'+v4Esc(r.linPD)+'. Cada habitación paga ('+v4E2(r.base)+' / '+r.totalPD+') × sus personas-día'+(r.tipo==='Internet'&&r.internetAnual&&r.internetAnual.anual>0?' · tope de internet: '+v4E2(r.internetAnual.anual)+' €/año × '+r.dias+'/365 = '+v4E2(Math.round(r.internetAnual.anual*r.dias/365*100)/100)+' €':'')+(r.tipo==='Internet'&&!(r.internetAnual&&r.internetAnual.anual>0)?' · ⚠️ falta el importe anual de internet en los contratos (tope del art. 20.1 LAU)':'')+'.</div>'
     +'<div class="tbl-wrap"><table><thead><tr><th>Habitación</th><th>Quién paga</th><th class="n">'+(r.tipo==='Internet'?'P-día con wifi':'Personas-día')+'</th><th class="n">Importe</th><th>Dónde se cobra</th></tr></thead><tbody>'+(filas||'<tr><td colspan="5" style="color:var(--ink3);">Nadie vivía en el piso en ese periodo.</td></tr>')
     +'<tr style="background:var(--ye-l);"><td colspan="2">🏠 Arrendador'+(motivos?' · '+motivos:'')+'</td><td class="n mono">'+L.pd+'</td><td class="n mono" style="font-weight:700;">'+v4E2(L.importe)+' €</td><td></td></tr>'
-    +'<tr style="font-weight:700;background:var(--bg2);"><td colspan="2">Total factura</td><td class="n mono">'+r.totalPD+'</td><td class="n mono">'+v4E2(r.suma)+' €</td><td style="font-size:11px;color:'+(r.cuadra?'var(--gn)':'var(--rd)')+';">'+(r.cuadra?'✓ suma exacta':'⛔ no cuadra')+'</td></tr></tbody></table></div>'
+    +'<tr style="font-weight:700;background:var(--bg2);"><td colspan="2">'+(v56Part(x)?'A repartir':'Total factura')+'</td><td class="n mono">'+r.totalPD+'</td><td class="n mono">'+v4E2(r.suma)+' €</td><td style="font-size:11px;color:'+(r.cuadra?'var(--gn)':'var(--rd)')+';">'+(r.cuadra?'✓ suma exacta':'⛔ no cuadra')+'</td></tr>'+v56Filas(x)+'</tbody></table></div>'
     +(vacias.length?'<div style="font-size:10.5px;color:var(--ink3);margin-top:5px;">Habitaciones sin nadie en el periodo (0 personas-día): '+vacias.map(h=>'H'+v4Esc(h)).join(', ')+'.</div>':'')
     +(fija&&ls.some(l=>{ const g=c.grupos.find(z=>z.id===l.id); return !g||Math.abs(g.imp-(+l.imp||0))>0.004; })?'<div class="alert alert-y" style="font-size:11px;margin-top:6px;">⚠️ La factura o las fechas de entrada y salida han cambiado después de cobrar o enviar este reparto. Lo ya cobrado no se toca: si hay que corregir algo, hazlo en Pagos.</div>':'');
 }
@@ -18043,7 +18043,7 @@ function v19LineaWA(pg,d){
   const r=pg.rep, nom=V19_NOMSUM[r.tipo]||pg.con;
   if(r.restoRep) return '• '+nom+' (parte pendiente de la factura del '+v4DM(r.ini)+' al '+v4DM(r.fin)+'): *'+v4E2(pg.imp)+' €*'+atr;
   const h=(r.habsPD||[]).find(x=>String(x.hab)===String(r.hab||d.hab)), pd=h?h.pd:0;
-  return '• '+nom+': factura de '+v4E2(r.importe)+' € del '+v4DM(r.ini)+' al '+v4DM(r.fin)+(r.exInet>0?' (se reparten '+v4E2(r.base)+' €, el máximo anual del contrato prorrateado)':'')
+  return '• '+nom+': factura de '+v4E2(r.total56>0?r.total56:r.importe)+' € del '+v4DM(r.ini)+' al '+v4DM(r.fin)+v56WA(r)+(r.exInet>0?' (se reparten '+v4E2(r.base)+' €, el máximo anual del contrato prorrateado)':'')
     +'; a '+(d.ent?'la vivienda':'la habitación')+' le corresponden '+pd+' de '+r.totalPD+' personas-día'+(r.tipo==='Internet'?' con wifi':'')+' → *'+v4E2(pg.imp)+' €*'+atr;
 }
 function v19WA(d,persona){
@@ -18596,6 +18596,7 @@ function v20Pisos(){
       if(src==='compra'&&x.itpPagoId&&typeof v26PagoDe==='function'){ const pg=v26PagoDe(x); if(pg&&pg.estado==='pagado'){ net=imp-(+pg.imp||0); nota=' (te lo devuelve '+v26NomInq(pg.inqId)+')'; } }
       if(src==='compra'&&c.t==='sum'){ const o=VV.fact.get(String(x.id)); if(o&&o.ent) return;
         const cob=o?o.ls.filter(p=>p.estado==='pagado').reduce((s,p)=>s+(+p.imp||0),0):0; if(cob){ net=imp-cob; nota=' (factura '+v4E2(imp)+' − '+v4E2(cob)+' que te pagan los inquilinos)'; } }
+      const i56=src==='compra'&&c.t==='sum'?v56InvDe(x):0; if(i56){ net-=i56; cel(k,cp).inv+=i56; if(pid) out.pids.add(pid); det(k,{pid:cp, t:'inv', imp:i56, fecha:f, txt:'Factura · '+(x.con||'')+' (instalación, tu parte)'}); }
       if(!net) return;
       cel(k,cp)[tipo]+=net; if(pid) out.pids.add(pid);
       det(k,{pid:cp, t:tipo, imp:net, fecha:f, txt:(src==='gasto'?(x.cat||'Gasto')+(x.desc?' · '+x.desc:''):'Factura · '+(x.con||'')+(x.emp?' · '+x.emp:''))+nota});
@@ -19733,7 +19734,7 @@ function v22Lineas(){
     if(c.t!=='sum'){ out.push({k,f,pid,own,t:c.t,g:c.g||'',imp,txt,src:'compra',id:x.id}); return; }
     const o=V.fact.get(String(x.id));
     if(o&&o.ent){ out.push({k,f,pid,own,t:'sumE',imp,txt:txt+' · la pagan los arrendatarios del piso entero',src:'compra',id:x.id}); return; }
-    out.push({k,f,pid,own,t:'sumF',imp,txt,src:'compra',id:x.id});
+    v56Dash({k,f,pid,own,t:'sumF',imp,txt,src:'compra',id:x.id},x).forEach(l=>out.push(l));
     (o?o.ls:[]).forEach(p=>{ const v=+p.imp||0; if(!v) return; const pag=p.estado==='pagado';
       out.push({k,f,pid,own,t:pag?'sumR':'sumP',imp:v,txt:(p.con||'Suministro')+' · '+nomI(inqs.get(String(p.inqId)))+' · '+(pag?'cobrado':'pendiente de cobro')+(p.mes?' (pago de '+v17MesTxt(p.mes.slice(0,7),true)+')':''),src:'pago',id:p.id}); });
   });
@@ -21002,7 +21003,7 @@ async function v26Copias(){
 // ── Descargar una copia completa (las dos partes) a tu dispositivo ──
 function v26DescargarCopia(){
   const leer=k=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } };
-  const o={app:'RentaControl · Gentaury', version:'4.55', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
+  const o={app:'RentaControl · Gentaury', version:'4.56', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
   const blob=new Blob([JSON.stringify(o)],{type:'application/json'}), a=document.createElement('a'), d=new Date();
   a.href=URL.createObjectURL(blob); a.download='rentacontrol_copia_completa_'+d.v12Dia()+'_'+v26Hhmm(d).replace(':','')+'.json'; document.body.appendChild(a); a.click();
   setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(e){} },2000);
@@ -22815,7 +22816,7 @@ if(typeof RENDERS!=='undefined'){ ['cfg','pCfg'].forEach(k=>{ const f=RENDERS[k]
   .fgrp label:not([style*="text-transform:none"]),.form-section,.kpi-label,.cb-lbl,.periodo-lbl,.profile-stat-lbl,.pill-sub,.export-bar-label{font-size:10px!important;}
   .btn-xs{font-size:11px!important;}
   #topbar-date-mob{font-size:10px!important;}
-  th{font-size:max(9.5px,1em);}
+  th{font-size:10px;}
   *:not(text):not(tspan)[style*="font-size:8px"],*:not(text):not(tspan)[style*="font-size:8.5px"],*:not(text):not(tspan)[style*="font-size:9px"]{font-size:10px!important;}
   *:not(text):not(tspan)[style*="font-size:9.5px"]{font-size:10.5px!important;}
   #cal-prop{flex:1 1 100%;min-width:0;max-width:100%;}
@@ -25494,9 +25495,9 @@ function v49Faltan(co){ const out=[]; if(!co) return out; const a=v4F(co), z=v4F
   ['Luz','Agua','Gas','Internet'].forEach(t=>{ try{ if(t==='Internet'&&!v4WifiEn(co,1,z)&&!(co.inqId2&&v4WifiEn(co,2,z))) return;
       const fs=(D.compras||[]).filter(c=>{ if(!c||c.propId!=co.propId||!(+c.imp>0)||!c.pIni||!c.pFin||c.pFin<c.pIni) return false; const o=v18Info(c); return o.tipo===t&&o.st!=='no'&&o.st!=='noRep'; }).sort((x,y)=>x.pFin.localeCompare(y.pFin)||x.pIni.localeCompare(y.pIni));
       if(!fs.length) return; const u=fs[fs.length-1], sig=fxAdd(u.pFin,1), ini=sig>a?sig:a; if(ini>z) return;
-      const dU=v4Diff(u.pIni,u.pFin)+1, dP=v4Diff(ini,z)+1, est=v44R((+u.imp)/dU*dP), rp=v4Reparto(co.propId,t,ini,z,est); let parte=0, pd=0;
+      const dU=v4Diff(u.pIni,u.pFin)+1, dP=v4Diff(ini,z)+1, est=v44R(v56Inq(u)/dU*dP), rp=v4Reparto(co.propId,t,ini,z,est); let parte=0, pd=0;
       if(rp) rp.habs.forEach(h=>(h.personas||[]).forEach(p=>{ if(p.coId===co.id){ parte+=+p.importe||0; pd+=p.pd; } }));
-      out.push({tipo:t, ini, fin:z, dias:dP, est, parte:v44R(parte), pd, totalPD:rp?rp.totalPD:0, linPD:rp?rp.linPD:'', ult:{imp:+u.imp, dias:dU, ini:u.pIni, fin:u.pFin}}); }
+      out.push({tipo:t, ini, fin:z, dias:dP, est, parte:v44R(parte), pd, totalPD:rp?rp.totalPD:0, linPD:rp?rp.linPD:'', ult:{imp:v56Inq(u), dias:dU, ini:u.pIni, fin:u.pFin}}); }
     catch(e){ console.warn('v49 faltan '+t,e); } });
   return out; }
 function v49TxtFaltan(fs){ return v49Lista(fs.map(x=>x.tipo.toLowerCase()+' (del '+v4DM(x.ini)+' al '+v4DM(x.fin)+')')); }
@@ -25534,7 +25535,7 @@ v4Retencion=(function(prev){ return function(coId){ const co=v4Co(coId); if(!co)
   v4Modal('💶 Retención de '+v4Nombres(co),'<div style="font-size:12px;color:var(--ink3);margin-bottom:10px;line-height:1.5;">'+v4Esc(v4NombresCompletos(co))+' · '+v4Esc(v4Lugar(co))+'<br>Llaves el '+v4F2((co.llaves&&co.llaves.L)||co.liq38.fecha)+' · se liquida como máximo el <strong>'+v4F2(lim)+'</strong> ('+v49Dias(co)+')</div>'
     +v49Origen(co)
     +'<div class="form-section">Facturas que han llegado después</div>'
-    +(deu.length?'<div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;">'+deu.map(p=>chk('v38r-d-'+p.id,true,v4Esc(p.con)+(p.rep?' <span style="color:var(--ink3);">(del '+v4DM(p.rep.ini)+' al '+v4DM(p.rep.fin)+', '+v4E2(p.rep.importe)+' € en total)</span>':'')+' · <strong class="mono">'+v4E2(p.imp)+'&nbsp;€</strong>')).join('')+'</div>':'<div style="font-size:12px;color:var(--ink2);margin-bottom:10px;">Ninguna todavía.</div>')
+    +(deu.length?'<div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;">'+deu.map(p=>chk('v38r-d-'+p.id,true,v4Esc(p.con)+(p.rep?' <span style="color:var(--ink3);">(del '+v4DM(p.rep.ini)+' al '+v4DM(p.rep.fin)+', '+v56EnTotal(p.rep)+')</span>':'')+' · <strong class="mono">'+v4E2(p.imp)+'&nbsp;€</strong>')).join('')+'</div>':'<div style="font-size:12px;color:var(--ink2);margin-bottom:10px;">Ninguna todavía.</div>')
     +(fal.length?'<div class="alert alert-y" id="v49-faltan" style="display:block;font-size:12px;line-height:1.55;margin-bottom:10px;">⏳ <strong>Faltan por llegar</strong> facturas de días en que estuvo. '+(hoy<=lim?'Puedes esperar hasta el '+v4F2(lim)+'. ':'')+'Si llegado el límite no han venido, el contrato permite estimarlas con la última factura; la real ya no se le cobra después.<div style="display:flex;flex-direction:column;gap:6px;margin-top:7px;">'
       +fal.map(x=>chk('v49r-e-'+x.tipo,cerca,'Descontar '+x.tipo.toLowerCase()+' estimada, del '+v4DM(x.ini)+' al '+v4DM(x.fin)+' · <strong class="mono">'+v4E2(x.parte)+'&nbsp;€</strong><br><span style="color:var(--ink3);font-size:11px;">'+v4E2(x.ult.imp)+' € / '+x.ult.dias+' días × '+x.dias+' días = '+v4E2(x.est)+' €; le tocan '+x.pd+' de '+x.totalPD+' personas-día</span>')).join('')+'</div></div>':'')
     +'<div class="form-section">Devolución</div><div class="fg"><div class="fgrp"><label>Fecha de la devolución</label><input type="date" id="v38r-f" value="'+hoy+'" max="'+hoy+'" onchange="v38RetPintar(\''+coId+'\')"></div>'
@@ -26310,6 +26311,213 @@ function v55Pot(x){ const C=(+x.p||0)*((+x.fi||95)/100), i=(+x.ti||0)/1200, n=(+
 
 // ── PDF: Helvetica (WinAnsi) sí dibuja €, guiones, comillas y puntos suspensivos; antes salían como «?» ──
 limpiarTexto=function(s){ return String(s||'').replace(/\u2212/g,'-').replace(/\u2192/g,'>').replace(/[\u00a0\u202f\u2009]/g,' ').replace(/[^\x00-\xFF\u20AC\u2013\u2014\u2018\u2019\u201C\u201D\u2022\u2026]/g,'?'); };
+
+
+// ══════════════════════════════════════════════════════════════
+// v4.56 · Una factura de suministro puede llevar dos cosas: lo que pagan los inquilinos (se reparte) y lo que es tuyo
+// (alta, acometida, contador…). Y se elige con el pago de qué mes se cobra.
+//   x.rep56={imp (con IVA), sin (sin IVA), iva (%), cat (D, E, B o J: cómo se deduce tu parte)} · x.repMes='AAAA-MM'
+// La factura sigue siendo una sola: un PDF y un cargo en la cuenta.
+// ══════════════════════════════════════════════════════════════
+const V56_CAT={
+  D:['🔧 Alta, acometida o contador','Si la instalación ya existía, es gasto de conservación: deducible entero aunque haya habitaciones vacías, con el límite de los ingresos del piso (lo que sobre, en los 4 años siguientes).','alta, acometida o contador','conservación, entero'],
+  E:['📅 Cuota o servicio del periodo','Se deduce por los días alquilados del periodo de la factura.','servicio del periodo','por días alquilados'],
+  B:['🏗️ Instalación nueva (no había)','Es una mejora: no se deduce de golpe, se amortiza al 3 % al año.','instalación nueva','mejora, al 3 % al año'],
+  J:['❌ Recargo, multa o demora','No se deduce.','recargos','no deducible']
+};
+const V56_IVA=[21,10,5,4,0];
+function v56Part(x){ const p=x&&x.rep56; if(!p) return null; const t=v12R2(x.imp), i=v12R2(p.imp); if(!(i>0)||!(i<t-0.004)) return null; return {imp:i, resto:v12R2(t-i), total:t, cat:V56_CAT[p.cat]?p.cat:'D', sin:+p.sin||0, iva:+p.iva||0}; }
+// Lo que se reparte entre los inquilinos: su parte o, si no se ha separado nada, toda la factura
+function v56Inq(x){ const p=v56Part(x); return p?p.imp:(+(x&&x.imp)||0); }
+function v56Mes(x){ return x&&/^\d{4}-(0[1-9]|1[0-2])$/.test(x.repMes||'')?x.repMes:''; }
+
+// ── Mes de cobro: el elegido en la factura. Si ese pago ya está cerrado, el siguiente abierto; si la persona ya no estará, su liquidación ──
+v18Destino=(function(prev){ return function(co,inqId,hoy,x){ const r=prev.apply(this,arguments), M=v56Mes(x);
+  if(!M||!r||r.omitir||r.liq||!(M>r.mes)) return r;
+  const q=prev.call(this,co,inqId,v4MesSig(M,-1)+'-01'); return q&&!q.omitir?q:r; }; })(v18Destino);
+v18Linea=(function(prev){ return function(o,c,gr,dest){ const l=prev.apply(this,arguments); try{ const p=v56Part(o&&o.x); if(p&&l&&l.rep){ l.rep.total56=p.total; l.rep.resto56=p.resto; } }catch(e){} return l; }; })(v18Linea);
+
+// ── Email, WhatsApp, avisos y detalle: se dice qué parte de la factura se reparte y cuál paga el arrendador ──
+v4LineaSuministro=(function(prev){ return function(rep){ let t=prev.apply(this,arguments); if(rep&&rep.total56>0) t=t.replace('Factura de '+v4E2(rep.importe)+' euros','Factura de '+v4E2(rep.total56)+' euros').replace(' días). ',' días). De esa factura solo se reparten '+v4E2(rep.importe)+' euros, con IVA (la parte que corresponde a los inquilinos); los otros '+v4E2(rep.resto56)+' euros los paga el arrendador. '); return t; }; })(v4LineaSuministro);
+function v56WA(r){ return r&&r.total56>0?' (se reparten '+v4E2(r.importe)+' €; el resto lo paga el arrendador)':''; }
+function v56EnTotal(r){ return r.total56>0?v4E2(r.total56)+' € en total, '+v4E2(r.importe)+' € a repartir':v4E2(r.importe)+' € en total'; }
+v18TxtFactura=(function(prev){ return function(x){ let t=prev.apply(this,arguments); const p=v56Part(x); if(/ repartida: /.test(t)) t=t.replace(/(hab\. [^\s:]+) (?=\d)/g,'$1: '); if(t&&p&&/ repartida: /.test(t)) t+=' · '+v4E2(p.resto)+' € los pagas tú'; return t; }; })(v18TxtFactura);
+function v56Sub(x){ const p=v56Part(x); return p?'<span style="display:inline-block;white-space:nowrap;font-size:11px;color:var(--ink2);font-weight:500;margin-left:6px;">👥 '+v4E2(p.imp)+' € · tuyo '+v4E2(p.resto)+' €</span>':''; }
+function v56Filas(x){ const p=v56Part(x); if(!p) return ''; return '<tr style="background:var(--ye-l);"><td colspan="2">🔧 Tu parte · '+v4Esc(V56_CAT[p.cat][2])+'</td><td class="n mono">–</td><td class="n mono" style="font-weight:700;">'+v4E2(p.resto)+' €</td><td style="font-size:11px;color:var(--ink2);">no se cobra a nadie</td></tr>'
+  +'<tr style="font-weight:700;background:var(--bg2);"><td colspan="2">Total factura</td><td></td><td class="n mono">'+v4E2(p.total)+' €</td><td style="font-size:11px;color:var(--gn);">✓ suma exacta</td></tr>'; }
+function v56Acc(o){ return ['auto','antes'].includes(o.st)?'<button class="btn btn-secondary btn-xs v56-acc" onclick="v56Abrir(\''+v4Esc(String(o.x.id))+'\')" title="Qué parte pagan los inquilinos y con el pago de qué mes">👥 Parte y mes</button>':''; }
+// Lista de Facturas: debajo del importe
+function v56Fila(x){ if(!x||x._origenGasto) return ''; const p=v56Part(x); return p?'<div style="font:500 10px DM Sans,sans-serif;color:var(--ink2);white-space:nowrap;line-height:1.4;margin-top:2px;">👥 '+v4E2(p.imp)+' €<br>🏠 '+v4E2(p.resto)+' €</div>':''; }
+
+// ── Fiscal: cada parte con su regla ──
+// · Lo que pagan los inquilinos es ingreso y también gasto deducible por el mismo importe (DGT V3203-20 y V2690-20): entero.
+// · Lo que no pagan (días con el piso vacío, topes, céntimos), por los días alquilados; los días con el piso vacío, nada.
+// · Tu parte separada, con la categoría que elijas.
+function v56Lineas(){ const c=new Map(), k=new Map(), add=(m,q,p)=>{ const a=m.get(q); if(a) a.push(p); else m.set(q,[p]); };
+  (D.pagos||[]).forEach(p=>{ if(!p||!p.rep) return; if(p.rep.compraId) add(c,String(p.rep.compraId),p); else if(p.rep.facKey) add(k,String(p.rep.facKey),p); }); return {c,k}; }
+function v56Cobro(x,tp,L){ // lo que se cobra a los inquilinos y lo que toca a días con el piso vacío
+  let ls=L.c.get(String(x.id))||[]; if(!ls.length) ls=L.k.get(v18Key(x,tp))||[];
+  if(x.id==='__draft'){ const o=v18Info(Object.assign({},x,{repForzar:true})); if(o.st!=='auto') return null; const c=v18Calc(o,v4Hoy()); if(!c) return null; const g=c.grupos.filter(q=>!q.fijo); return {imp:v12R2(g.reduce((s,q)=>s+q.imp,0)), vac:tp==='Internet'?0:v12R2(c.r.base*c.r.landlord.pd/(c.r.totalPD||1))}; }
+  if(!ls.length) return null; const r=ls[0].rep, pd=(r.habsPD||[]).reduce((s,h)=>s+(+h.pd||0),0), tot=+r.totalPD||0;
+  return {imp:v12R2(ls.reduce((s,p)=>s+(+p.imp||0),0)), vac:tp==='Internet'||!(tot>0)?0:v12R2((+r.base||0)*Math.max(0,tot-pd)/tot)}; }
+// Días del periodo en que vivía alguien (lo que pagan los inquilinos es de esos días, no de los anteriores a la primera entrada)
+function v56Rango(x){ let a='', z=''; v4PersonasPiso(x.propId).forEach(p=>{ if(!(p.desde<=x.pFin&&p.hasta>=x.pIni)) return; const i=p.desde>x.pIni?p.desde:x.pIni, f=p.hasta<x.pFin?p.hasta:x.pFin; if(!a||i<a) a=i; if(f>z) z=f; }); return a&&z?[a,z]:[x.pIni,x.pFin]; }
+function v56Partir(it,L){
+  const x=it.ref; if(it.src!=='compra'||!x||!it.propId||!(it.imp>0)||!['E','H'].includes(it.catF)) return [it];
+  const tp=v18Tipo(x); if(!tp) return [it]; const p=v56Part(x), T=p?p.imp:it.imp, out=[], base={origImp:it.imp, cat56:it.catF, p56:true};
+  const mete=(tipo,imp,o)=>{ imp=v12R2(imp); if(imp>0.004) out.push(Object.assign({},it,base,{imp, t56:tipo},o)); };
+  let c=null; if(it.catF==='E'&&x.pIni&&x.pFin&&x.pFin>=x.pIni) c=v56Cobro(x,tp,L);
+  if(c&&c.imp>0){ const cob=Math.min(v12R2(T),c.imp), rest=v12R2(T-cob), vac=Math.min(rest,c.vac), rg=v56Rango(x);
+    mete('inq',cob,{catF:'H', pIni:rg[0], pFin:rg[1], con:it.con+' (lo que pagan los inquilinos)'}); mete('resto',rest-vac,{con:it.con+' (lo que no se les cobra)'}); mete('vacio',vac,{con:it.con+' (días con el piso vacío)', f56:0}); }
+  else mete('sum',T,p?{con:it.con+' (suministro)'}:{});
+  if(p) mete('own',p.resto,Object.assign({catF:p.cat, con:it.con+' (tu parte: '+V56_CAT[p.cat][2]+')'},p.cat==='E'?{}:{pIni:'',pFin:''}));
+  return out.length>1?out:(p||(out[0]&&out[0].t56!=='sum'))?out:[it]; }
+v2ItemsBase=(function(prev){ return function(){ const its=prev.apply(this,arguments); let L=null; const out=[]; its.forEach(it=>{ try{ if(it.src==='compra'&&['E','H'].includes(it.catF)){ L=L||v56Lineas(); v56Partir(it,L).forEach(q=>out.push(q)); return; } }catch(e){ console.warn('v56 fiscal',e); } out.push(it); }); return out; }; })(v2ItemsBase);
+// En las listas, la factura sale una sola vez y entera
+function v56Entera(it){ return it&&it.p56?Object.assign({},it,{imp:it.origImp, catF:it.cat56, con:(it.ref&&it.ref.con)||it.con}):it; }
+v2Unicos=(function(prev){ return function(){ return prev.apply(this,arguments).map(v56Entera); }; })(v2Unicos);
+v2IssuesItems=(function(prev){ return function(){ const m=prev.apply(this,arguments); Object.values(m).forEach(q=>{ q.it=v56Entera(q.it); }); return m; }; })(v2IssuesItems);
+v2EstadoItem=(function(prev){ return function(it,calc){ const p=it&&it.src==='compra'&&it.p56?v56Part(it.ref):null; if(!p) return prev.apply(this,arguments);
+  const pi=(calc.porItem||{})['compra|'+it.id]||{ded:0,no:{}}, ded=pi.ded, tope=p.cat==='B'||p.cat==='J'?p.imp:p.total, mot=Object.entries(pi.no).sort((a,b)=>b[1]-a[1]).map(m=>m[0]+' ('+eur(m[1],2)+')').join(' · ');
+  const d='👥 Inquilinos '+eur(p.imp,2)+' · 🔧 tu parte '+eur(p.resto,2)+' ('+V56_CAT[p.cat][3]+')'+(pi.bolsa?'; lo que pase de los ingresos del piso se deduce en los 4 años siguientes':'')+(mot?'. No deducible: '+mot:''), L=it.cat56+'+'+p.cat;
+  if(ded>=tope-0.01) return {c:p.cat==='B'?'azul':p.cat==='J'?'naranja':pi.bolsa?'naranja':'verde', t:'Deducible '+eur(ded,2)+(tope<p.total?' de '+eur(p.total,2):''), d, b:L+(p.cat==='J'?' · Deducible en parte':p.cat==='B'?' · Deducible y 3%':' · Deducible')};
+  return {c:ded>0.005?'naranja':'rojo', t:ded>0.005?'Deducible '+eur(ded,2)+' de '+eur(p.total,2):'No deducible ahora', d, b:L+(ded>0.005?' · Deducible en parte':' · No deducible ahora')}; }; })(v2EstadoItem);
+
+// ── Dashboard y Finanzas personales: el alta o el contador no son consumo ──
+function v56Clase(x,p){ return v22Clase(Object.assign({},x,{sumTipo:'no', catF:p.cat, cat:'', con:'Alta', emp:'', notas:'', rep56:null}),'compra'); }
+function v56Dash(l,x){ const p=v56Part(x); if(!p||p.cat==='E') return [l]; const c=v56Clase(x,p);
+  return [Object.assign({},l,{imp:p.imp, txt:l.txt+' (suministro)'}), Object.assign({},l,{t:c.t==='inv'?'inv':'exp', g:c.t==='inv'?'':(c.g||'Otros gastos'), imp:p.resto, txt:l.txt+' (tu parte: '+V56_CAT[p.cat][2]+')'})]; }
+function v56InvDe(x){ const p=v56Part(x); return p&&p.cat!=='E'&&v56Clase(x,p).t==='inv'?p.resto:0; }
+
+// ══ Bloque «¿Qué pagan los inquilinos?»: en la ficha de la factura (r56) y en su ventana de Facturas → Habs (m56) ══
+(function(){ const s=document.createElement('style'); s.textContent=
+  '.v56{border:1.5px solid var(--line2);border-radius:var(--r2);padding:12px;background:var(--bg);min-width:0;}'
+  +'.v56 .v56-h{font-size:13px;font-weight:700;margin-bottom:8px;line-height:1.35;}'
+  +'.v56 .v56-seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;}'
+  +'.v56 .v56-seg button{border:1.5px solid var(--line2);background:var(--card);color:var(--ink2);border-radius:9px;padding:9px 6px;font:600 12px/1.25 DM Sans,sans-serif;cursor:pointer;min-height:42px;}'
+  +'.v56 .v56-seg button.on{border-color:var(--acc);background:var(--acc-l);color:var(--acc);}'
+  +'.v56 .v56-seg button:disabled{opacity:.55;cursor:not-allowed;}'
+  +'.v56 .v56-g{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:12px;}'
+  +'.v56 .v56-g>div{min-width:0;}.v56 .v56-w{grid-column:1/-1;}'
+  +'.v56 label.v56-t{display:block;font-size:11px;font-weight:600;color:var(--ink2);margin-bottom:4px;text-transform:none;letter-spacing:0;font-family:DM Sans,sans-serif;}'
+  +'.v56 input,.v56 select{width:100%;min-width:0;max-width:100%;box-sizing:border-box;padding:9px 10px;border:1.5px solid var(--line2);border-radius:var(--r2);background:var(--card);color:var(--ink);font-size:13px;text-overflow:ellipsis;}'
+  +'.v56 .v56-n{font-size:11px;color:var(--ink3);line-height:1.5;margin-top:5px;}'
+  +'.v56 .v56-r{margin-top:12px;border:1px solid var(--line);border-radius:9px;background:var(--card);overflow:hidden;font-size:12.5px;}'
+  +'.v56 .v56-r>div{display:flex;justify-content:space-between;gap:10px;padding:8px 11px;border-top:1px solid var(--line);align-items:baseline;}.v56 .v56-r>div:first-child{border-top:0;}'
+  +'.v56 .v56-r b{white-space:nowrap;font-family:DM Mono,monospace;}.v56 .v56-r .v56-n{margin:1px 0 0;}'
+  +'.v56 .v56-r>.v56-tot{font-weight:700;background:var(--bg2);}'
+  +'@media(max-width:700px){.v56 input,.v56 select{font-size:16px;}}'
+  +'html{-webkit-text-size-adjust:100%;text-size-adjust:100%;}#toast{pointer-events:none;}';   // el aviso, ya oculto, tapaba los botones de abajo en el móvil
+  document.head.appendChild(s); })();
+function v56Esq(pre){ const f="v56Pintar('"+pre+"')";
+  return '<div class="v56" id="'+pre+'-v56"><div class="v56-h" id="'+pre+'-tit">⚡ ¿Qué pagan los inquilinos de esta factura?</div>'
+    +'<input type="hidden" id="'+pre+'-modo" value="todo"><div class="v56-seg" role="group">'+[['todo','Toda'],['parte','Solo una parte'],['nada','Nada']].map(m=>'<button type="button" data-m="'+m[0]+'" onclick="v56Modo(\''+pre+'\',\''+m[0]+'\')">'+m[1]+'</button>').join('')+'</div>'
+    +'<div id="'+pre+'-sug"></div>'
+    +'<div class="v56-g" id="'+pre+'-g">'
+      +'<div data-v="parte"><label class="v56-t" for="'+pre+'-sin">Lo que es suyo (€)</label><input id="'+pre+'-sin" type="number" step="0.01" min="0" inputmode="decimal" placeholder="6,35" oninput="'+f+'"></div>'
+      +'<div data-v="parte"><label class="v56-t" for="'+pre+'-iva">IVA</label><select id="'+pre+'-iva" onchange="'+f+'">'+V56_IVA.map(v=>'<option value="'+v+'">'+(v?'+ '+v+' %':'ya incluido')+'</option>').join('')+'</select></div>'
+      +'<div class="v56-w v56-n" data-v="parte" style="margin-top:-4px;">El consumo y la cuota fija, tal como salen en la factura. El alquiler del contador también es suyo según el contrato: si lo quieres cobrar, súmalo.</div>'
+      +'<div class="v56-w" data-v="parte"><label class="v56-t" for="'+pre+'-cat">El resto es tuyo. ¿Qué es?</label><select id="'+pre+'-cat" onchange="'+f+'">'+Object.keys(V56_CAT).map(k=>'<option value="'+k+'">'+V56_CAT[k][0]+'</option>').join('')+'</select><div class="v56-n" id="'+pre+'-catn"></div></div>'
+      +'<div class="v56-w" data-v="cobro"><label class="v56-t" for="'+pre+'-mes">¿Con el pago de qué mes se cobra?</label><select id="'+pre+'-mes" onchange="'+f+'"></select></div>'
+    +'</div><div id="'+pre+'-res"></div></div>'; }
+function v56MesL(k){ return v4MesNom(k)+' de '+k.slice(0,4); }
+function v56OptMes(sel,hoy){ hoy=hoy||v4Hoy(); let M=v4MesSig(hoy.slice(0,7)); const ks=[]; for(let i=0;i<6;i++,M=v4MesSig(M)) ks.push(M); if(sel&&!ks.includes(sel)) ks.unshift(sel);
+  return '<option value="">Automático: el próximo sin enviar</option>'+ks.map(k=>'<option value="'+k+'"'+(k===sel?' selected':'')+'>'+v4MesNom(k).replace(/^./,c=>c.toUpperCase())+' '+k.slice(0,4)+' · se pide en '+v4MesNom(v4MesSig(k,-1))+'</option>').join(''); }
+function v56IvaDe(base,iva){ const r=base>0&&iva>0?Math.round(iva/base*100):0; return V56_IVA.includes(r)&&r?r:21; }
+function v56Modo(pre,m){ const e=$i(pre+'-modo'); if(!e) return; e.value=m; v56Pintar(pre); if(pre==='r56'){ try{ v2PreviewFactura(); }catch(x){} if(m==='parte'&&!gi('r56-sin')) try{ $i('r56-sin').focus(); }catch(x){} } }
+// Factura sobre la que se calcula: la del formulario (aunque no esté guardada) o la de la ventana
+let _v56Id=null, _v56Sug=null, _v56Set=false;
+function v56X(pre){ if(pre==='m56') return (D.compras||[]).find(c=>c.id==_v56Id)||null;
+  const id=gi('cp-edit-id'), x0=id?(D.compras||[]).find(c=>c.id==id):null, pr=gi('cp-prop');
+  return Object.assign({},x0||{},{id:id||'__draft', con:gi('cp-con'), emp:gi('cp-emp'), notas:gi('cp-notas'), cat:$i('cp-cat')?$i('cp-cat').value:'', catF:$i('cpf-catf')?$i('cpf-catf').value:'E', imp:gn('cp-imp')||0, base:gn('cpf-base')||0, iva:gn('cpf-iva')||0, fecha:gi('cp-fecha'), propId:pr==='__todos'?'':pr, pIni:gi('cpf-pini'), pFin:gi('cpf-pfin')}); }
+// ¿Es un suministro que se pueda repartir?
+function v56Es(x){ if(!x||x.sumTipo==='no'||!['E','H'].includes(x.catF||catFDe(x,'compra'))) return null; const t=v18Tipo(x); if(!t) return null;
+  if(t==='Gas'&&!x.sumTipo&&!/\bgas\b|gas natural|naturgy|nedgia|butano|propano/i.test((x.con||'')+' '+(x.emp||''))) return null;
+  try{ if(x.propId&&x.pIni&&x.pFin&&v18EnteroInq(x)) return null; }catch(e){} return t; }
+function v56Lee(pre,x){ const modo=gi(pre+'-modo')||'todo', sin=v12R2(gn(pre+'-sin')||0), iva=+gi(pre+'-iva')||0, cat=V56_CAT[gi(pre+'-cat')]?gi(pre+'-cat'):'D', mes=gi(pre+'-mes'), tot=v12R2(x&&x.imp), imp=v12R2(sin*(1+iva/100)); let err='';
+  if(modo==='parte'){ if(!(sin>0)) err='Escribe cuánto pagan los inquilinos'; else if(tot>0&&imp>=tot-0.004) err='La parte de los inquilinos ('+v4E2(imp)+' €) tiene que ser menor que la factura ('+v4E2(tot)+' €)'; }
+  return {modo, sin, iva, cat, mes, tot, imp, err}; }
+function v56Campos(l,x0){ const o={rep56:undefined, repMes:undefined, noRepartir:undefined}; if(l.modo==='nada'){ o.noRepartir=true; return o; }
+  if(x0&&x0.noRepartir) o.repForzar=true; if(l.modo==='parte'&&!l.err) o.rep56={imp:l.imp, sin:l.sin, iva:l.iva, cat:l.cat}; if(l.mes) o.repMes=l.mes; return o; }
+// Líneas de la factura que ya no se mueven solas: cobradas, o pedidas/vencidas sin cobrar
+function v56Fijas(x,hoy){ const ls=(D.pagos||[]).filter(p=>p.rep&&p.rep.compraId===x.id&&v18Congelada(p,hoy||v4Hoy())); return {pag:ls.filter(p=>p.estado==='pagado'||(p.rep.liq&&!p.cicloMes)), pen:ls.filter(p=>p.estado!=='pagado'&&!(p.rep.liq&&!p.cicloMes))}; }
+function v56Firma(x){ const p=v56Part(x); return JSON.stringify([x.noRepartir?1:0,p?p.imp:0,v56Mes(x)]); }
+function v56Pon(pre,x){ const p=x&&x.rep56, m=x&&x.noRepartir?'nada':v56Part(x)?'parte':'todo'; $i(pre+'-modo').value=m; $i(pre+'-sin').value=p&&p.sin?p.sin:''; $i(pre+'-iva').value=String(p&&p.iva!==undefined&&p.iva!==null?p.iva:v56IvaDe(+(x&&x.base)||0,+(x&&x.iva)||0)); $i(pre+'-cat').value=p&&V56_CAT[p.cat]?p.cat:'D'; $i(pre+'-mes').innerHTML=v56OptMes(v56Mes(x)); }
+function v56Habs(x,tipo,hoy){ // cuánto toca a cada habitación y en qué pago
+  const o={x,tipo,key:v18Key(x,tipo)}, c=v18Calc(o,hoy); if(!c) return null; const g=c.grupos.filter(q=>!q.fijo).map(q=>({q,d:v18Destino(q.co,q.inqId,hoy,x)}));
+  const va=g.filter(q=>!q.d.omitir), ms=[...new Set(va.filter(q=>!q.d.liq).map(q=>q.d.mes))].sort(), pide=v56Mes(x);
+  return {c, tot:v12R2(va.reduce((s,q)=>s+q.q.imp,0)), n:va.length, partes:ms.map(m=>({m, ls:va.filter(q=>!q.d.liq&&q.d.mes===m)})), liq:va.filter(q=>q.d.liq), no:g.filter(q=>q.d.omitir), tarde:pide?ms.filter(m=>m!==pide):[]}; }
+function v56Pintar(pre){ const box=$i(pre+'-v56'); if(!box) return; const x=v56X(pre), tipo=v56Es(x);
+  if(pre==='r56'){ const w=$i('r56-box'); if(w) w.style.display=tipo?'':'none'; } if(!tipo){ $i(pre+'-res').innerHTML=''; return; }
+  const hoy=v4Hoy(), l=v56Lee(pre,x), real=pre==='m56'?x:(D.compras||[]).find(c=>c.id==x.id), F=real?v56Fijas(real,hoy):{pag:[],pen:[]}, bloq=F.pag.length>0;
+  $i(pre+'-tit').textContent=(V18_ICO[tipo]||'⚡')+' ¿Qué pagan los inquilinos de esta factura?';
+  if(pre==='r56'&&!$i('r56-iva').dataset.u){ const r=v56IvaDe(x.base,x.iva); if(!(real&&real.rep56)) $i('r56-iva').value=String(r); l.iva=+gi('r56-iva')||0; l.imp=v12R2(l.sin*(1+l.iva/100)); }
+  box.querySelectorAll('.v56-seg button').forEach(b=>{ b.classList.toggle('on',b.dataset.m===l.modo); b.setAttribute('aria-pressed',b.dataset.m===l.modo?'true':'false'); b.disabled=bloq; });
+  box.querySelectorAll('[data-v]').forEach(e=>{ e.style.display=(e.dataset.v==='parte'?l.modo==='parte':l.modo!=='nada')?'':'none'; }); $i(pre+'-g').style.display=l.modo==='nada'?'none':'';
+  box.querySelectorAll('#'+pre+'-g input,#'+pre+'-g select').forEach(e=>{ e.disabled=bloq&&e.id!==pre+'-cat'; });
+  $i(pre+'-catn').textContent=V56_CAT[l.cat][1];
+  const S=pre==='r56'?_v56Sug:null; $i(pre+'-sug').innerHTML=S&&l.modo==='todo'&&!bloq?'<div class="alert alert-y" style="display:block;font-size:12px;line-height:1.55;margin-top:10px;">💡 En la factura hay <strong>'+v4E2(S.uni)+' €</strong> de '+v4Esc(S.que)+' (sin IVA): no es consumo. <button type="button" class="btn btn-primary btn-xs" style="margin-top:6px;white-space:normal;text-align:left;" onclick="v56Sugerir()">Cobrarles solo el resto: '+v4E2(S.rest)+' € + IVA</button></div>':'';
+  let h='';
+  if(bloq){ const hs=[...new Set(F.pag.map(p=>p.rep.hab))].join(', '); h='<div class="alert alert-y" style="display:block;font-size:12px;line-height:1.55;margin-top:10px;">🔒 Ya está cobrada (hab. '+v4Esc(hs)+'): el reparto no se cambia. Si hay que rehacerlo, deshaz antes ese cobro en Pagos.</div>'; }
+  else if(l.modo==='nada') h='<div class="v56-n" style="margin-top:10px;">No se cobra a nadie: la pagas tú entera.</div>';
+  else if(l.err&&(l.sin>0||pre==='m56')) h='<div class="alert alert-r" style="display:block;font-size:12px;margin-top:10px;">'+v4Esc(l.err)+'</div>';
+  if(!bloq&&l.modo!=='nada'&&!l.err&&x.imp>0){
+    const y=Object.assign({},x,v56Campos(l,null)), p=v56Part(y), falta=!y.propId?'el piso':!(y.pIni&&y.pFin&&y.pFin>=y.pIni)?'el periodo de la factura (del … al …)':'', H=falta?null:v56Habs(y,tipo,hoy);
+    const cobra=H?H.tot:v56Inq(y), tuya=v12R2(x.imp-cobra), sin=p?v4E2(l.sin)+(l.iva?' + '+l.iva+' % de IVA':' con IVA'):'';
+    h='<div class="v56-r"><div><span>👥 Inquilinos'+(p?'<div class="v56-n">'+sin+(H&&v12R2(p.imp-H.tot)>0.004?' = '+v4E2(p.imp)+' €, menos '+v4E2(v12R2(p.imp-H.tot))+' € de días con el piso vacío, topes o céntimos':'')+'</div>':'')+'</span><b>'+v4E2(cobra)+' €</b></div>'
+      +(tuya>0.004?'<div><span>🏠 Tú'+(p?'<div class="v56-n">'+(tuya-p.resto>0.004?v4E2(p.resto)+' € de ':'')+v4Esc(V56_CAT[p.cat][2])+(tuya-p.resto>0.004?' + '+v4E2(v12R2(tuya-p.resto))+' € que no les tocan':'')+'</div>':'<div class="v56-n">días con el piso vacío, topes o céntimos</div>')+'</span><b>'+v4E2(tuya)+' €</b></div>':'')
+      +'<div class="v56-tot"><span>Factura</span><b>'+v4E2(v12R2(x.imp))+' €</b></div></div>';
+    if(falta) h+='<div class="v56-n" style="color:var(--rd);">Falta '+falta+' para repartirla'+(pre==='r56'?': ponlo en esta misma ficha.':'.')+'</div>';
+    else if(H){ const lin=q=>'hab. '+v4Esc(q.q.h.hab)+': '+v4E2(q.q.imp)+' €';
+      h+='<div class="v56-n" id="'+pre+'-habs">'+(H.n?H.partes.map(q=>'<strong style="color:var(--ink2);">Pago de '+v56MesL(q.m)+':</strong> '+q.ls.map(lin).join(' · ')).join('<br>')+(H.liq.length?(H.partes.length?'<br>':'')+'<strong style="color:var(--ink2);">Con la liquidación de su fianza (ya no estará ese mes):</strong> '+H.liq.map(lin).join(' · '):'')+(H.no.length?'<br>Sin cobrar (su fianza ya está liquidada): '+H.no.map(lin).join(' · '):''):'Nadie vivía en el piso en ese periodo: la pagas tú.')+'</div>';
+      if(H.tarde.length&&H.tarde.some(m=>m>v56Mes(y))) h+='<div class="v56-n" style="color:var(--ye);">El pago de '+v4MesNom(v56Mes(y))+' ya está pedido o cobrado para alguna habitación: esa parte va al siguiente.</div>'; }
+    if(F.pen.length) h+='<div class="alert alert-y" style="display:block;font-size:12px;line-height:1.55;margin-top:10px;">📧 Ya se ha pedido o ha vencido con el pago de '+v4Esc(v56MesesDe(F.pen))+', sin cobrar. Si cambias la parte o el mes, sale de ese pago y se reparte otra vez.</div>';
+  }
+  $i(pre+'-res').innerHTML=h; }
+function v56MesesDe(ls){ return [...new Set(ls.map(p=>p.cicloMes||p.mes).filter(Boolean))].sort().map(m=>v4MesNom(m)).join(' y '); }
+// Si ya se pidió (o venció) sin cobrar y se cambia: fuera de ese pago, con aviso, y se vuelve a repartir
+function v56Soltar(real,cambia){ if(!real||!cambia) return true; const F=v56Fijas(real); if(F.pag.length||!F.pen.length) return true;
+  const tot=v12R2(F.pen.reduce((s,p)=>s+(+p.imp||0),0));
+  if(!confirm('Esta factura ya se pidió (o ya venció) con el pago de '+v56MesesDe(F.pen)+' y está sin cobrar: '+v4E2(tot)+' € en total.\n\n¿Sacarla de ese pago y repartirla de nuevo? Avisa a los inquilinos de que en ese pago ya no va.')) return false;
+  const ids=new Set((D.pagos||[]).filter(p=>p.rep&&p.rep.compraId===real.id&&p.estado!=='pagado').map(p=>p.id)); D.pagos=D.pagos.filter(p=>!ids.has(p.id)); return true; }
+function v56Limpia(x){ ['rep56','repMes','noRepartir'].forEach(k=>{ if(x[k]===undefined) delete x[k]; }); }
+
+// ── Ventana de una factura ya guardada (Facturas → Habs, o el botón 👥 de la lista) ──
+function v56Abrir(id){ const x=(D.compras||[]).find(c=>c.id==id); if(!x) return; const t=v56Es(x), p=(D.props||[]).find(q=>q.id==x.propId); if(!t){ toast('Esta factura no se reparte entre los inquilinos',false); return; }
+  _v56Id=x.id; v4Modal((V18_ICO[t]||'⚡')+' '+v4Esc(t)+' · '+v4E2(+x.imp||0)+' €','<div style="font-size:12px;color:var(--ink2);line-height:1.5;margin:-4px 0 12px;">'+v4Esc((p?p.nom:'Sin piso')+(x.pIni&&x.pFin?' · del '+v4F2(x.pIni)+' al '+v4F2(x.pFin):'')+(x.emp?' · '+x.emp:''))+'</div>'+v56Esq('m56'),
+    '<button class="btn btn-ghost" onclick="closeM(\'m-v4\');editCompra(\''+v4Esc(String(x.id))+'\')">✏️ Factura</button><button class="btn btn-primary" id="m56-ok" onclick="v56Guardar()">Guardar</button>');
+  v56Pon('m56',x); v56Pintar('m56'); }
+function v56Guardar(){ const x=(D.compras||[]).find(c=>c.id==_v56Id); if(!x) return; const l=v56Lee('m56',x); if(l.err){ toast(l.err,false); return; }
+  const F=v56Fijas(x), c=v56Campos(l,x); if(F.pag.length){ if(c.rep56&&x.rep56&&c.rep56.cat!==x.rep56.cat){ x.rep56=Object.assign({},x.rep56,{cat:c.rep56.cat}); saveAndSync(); toast('Guardado'); } closeM('m-v4'); v56Repinta(); return; }
+  if(!v56Soltar(x,v56Firma(x)!==v56Firma(Object.assign({},x,c)))) return;
+  if(!c.noRepartir&&v18Info(x).st==='antes') c.repForzar=true;
+  Object.assign(x,c); v56Limpia(x); saveAndSync(); closeM('m-v4'); v56Repinta(); const t=v18TxtFactura(x); toast(t||(c.noRepartir?'No se reparte: la pagas tú':'Guardado')); }
+function v56Repinta(){ try{ if($i('v18-panel')&&$i('sec-facturas')&&$i('sec-facturas').classList.contains('on')) v18Panel(); }catch(e){} try{ rCompras(); }catch(e){} }
+function v56Bot(x){ if(!x||x._origenGasto) return ''; let t=null; try{ t=v56Es(x); }catch(e){} return t&&x.propId?'<button class="btn btn-secondary btn-xs" onclick="v56Abrir(\''+x.id+'\')" title="Qué parte pagan los inquilinos y con el pago de qué mes">👥</button>':''; }
+
+// ── Ficha de la factura ──
+(function(){ const a=$i('cp-ded'), g=a&&a.closest('.fgrp'); if(!g) return; g.insertAdjacentHTML('beforebegin','<div class="fgrp fgf" id="r56-box" style="display:none;">'+v56Esq('r56')+'</div>'); $i('r56-iva').addEventListener('change',e=>{ e.target.dataset.u='1'; }); })();
+let _v56T=null;
+function v56Luego(){ clearTimeout(_v56T); _v56T=setTimeout(()=>{ try{ v56Pintar('r56'); }catch(e){ console.warn('v56',e); } },60); }
+['input','change'].forEach(ev=>document.addEventListener(ev,e=>{ const t=e.target; if(t&&t.closest&&t.closest('#m-compra')&&!/^r56-/.test(t.id||'')) v56Luego(); },true));
+v2FichaReset=(function(prev){ return function(){ const r=prev.apply(this,arguments); try{ _v56Sug=null; delete $i('r56-iva').dataset.u; v56Pon('r56',null); v56Luego(); }catch(e){ console.warn('v56',e); } return r; }; })(v2FichaReset);
+v2FichaLoad=(function(prev){ return function(x){ const r=prev.apply(this,arguments); try{ _v56Sug=null; delete $i('r56-iva').dataset.u; v56Pon('r56',x); if(x&&x.rep56) $i('r56-iva').dataset.u='1'; v56Pintar('r56'); v56Luego(); }catch(e){ console.warn('v56',e); } return r; }; })(v2FichaLoad);
+v2FichaRead=(function(prev){ return function(){ const o=prev.apply(this,arguments); try{ const x=v56X('r56'); if(v56Es(x)){ const x0=(D.compras||[]).find(c=>c.id==x.id), l=v56Lee('r56',x), c=v56Campos(l,x0);
+  if(x0&&v56Fijas(x0).pag.length){ if(c.rep56&&x0.rep56) o.rep56=Object.assign({},x0.rep56,{cat:c.rep56.cat}); } else Object.assign(o,c); } }catch(e){ console.warn('v56',e); } return o; }; })(v2FichaRead);
+v2DraftCompra=(function(prev){ return function(){ const d=prev.apply(this,arguments); try{ const x=d&&v56X('r56'); if(d&&v56Es(x)){ const l=v56Lee('r56',x); if(x.sumTipo) d.sumTipo=x.sumTipo; if(!l.err) Object.assign(d,v56Campos(l,null)); } }catch(e){ console.warn('v56',e); } return d; }; })(v2DraftCompra);
+saveCompra=(function(prev){ return function(){ try{ const x=v56X('r56');
+    if(v56Es(x)&&x.con&&x.emp&&x.imp>0){ const l=v56Lee('r56',x); if(l.err){ toast(l.err,false); try{ $i('r56-sin').focus(); }catch(e){} return; }
+      const x0=(D.compras||[]).find(c=>c.id==x.id); if(x0&&!v56Soltar(x0,v56Firma(x0)!==v56Firma(Object.assign({},x0,{imp:x.imp},v56Campos(l,x0))))) return; } }catch(e){ console.warn('v56 guardar',e); }
+  const r=prev.apply(this,arguments); try{ (D.compras||[]).forEach(v56Limpia); }catch(e){} return r; }; })(saveCompra);
+
+// ── Al leer la factura: si trae derechos de alta, acometida, enganche…, se propone que sean tuyos ──
+function v56Unicos(txt,f){ const lin=String(txt||'').replace(/\r/g,'').replace(/[ \t\u00a0]+/g,' ').split('\n').map(s=>s.trim()).filter(Boolean), que=new Set(); let s=0;
+  const amt=t=>{ const m=[...String(t||'').matchAll(/(-?\d{1,3}(?:\.\d{3})+,\d{2}|-?\d+,\d{2})(?!\d)/g)].map(q=>parseFloat(q[1].replace(/\./g,'').replace(',','.'))); return m.length?m[m.length-1]:null; };
+  lin.forEach((l,i)=>{ const m=/derechos?\s+(?:de\s+)?(acometida|alta|enganche|extensi[oó]n|acceso|verificaci[oó]n)/i.exec(l); if(!m) return; let v=amt(l.slice(m.index)); if(v===null&&lin[i+1]&&/^-?[\d.]+,\d{2}\s*(€|eur)?$/i.test(lin[i+1])) v=amt(lin[i+1]); if(!(v>0)) return; s+=v; que.add(m[1].toLowerCase()); });
+  s=v12R2(s); const base=f&&f.base>0?f.base:f&&f.total>0&&f.iva>0?v12R2(f.total-f.iva):0, rest=v12R2(base-s); return s>0&&rest>0.004?{uni:s, rest, iva:v56IvaDe(base,+(f&&f.iva)||0), que:'derechos de '+[...que].join(' y ')}:null; }
+v2ParseFactura=(function(prev){ return function(t){ const f=prev.apply(this,arguments); try{ if(f) f.uni56=v56Unicos(t,f); }catch(e){ console.warn('v56 lectura',e); } return f; }; })(v2ParseFactura);
+v2RellenarFactura=(function(prev){ return function(f){ const r=prev.apply(this,arguments); try{ _v56Sug=(f&&f.uni56)||null; v56Luego(); }catch(e){} return r; }; })(v2RellenarFactura);
+function v56Sugerir(){ if(!_v56Sug) return; $i('r56-sin').value=_v56Sug.rest.toFixed(2); $i('r56-iva').value=String(_v56Sug.iva); $i('r56-iva').dataset.u='1'; $i('r56-cat').value='D'; v56Modo('r56','parte'); }
 
 
 </script>
