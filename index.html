@@ -3536,12 +3536,16 @@ function calcPot(){
     <div class="calc-row"><span>Inversión inicial</span><span>${eur(inv)}</span></div>
     <div class="calc-row"><span>Ingresos brutos anuales</span><span style="color:#6ee7b7;">${eur(ing)}</span></div>
     <div class="calc-row"><span>Gastos operativos anuales</span><span style="color:#fca5a5;">−${eur(gop)}</span></div>
-    <div class="calc-row"><span>Hipoteca anual</span><span style="color:#fca5a5;">−${eur(cuota*12)}</span></div>
-    <div class="calc-row big"><span style="color:#6ee7b7;">EBITDA anual</span><span style="color:#6ee7b7;">${eur(ebitda)}</span></div>
-    <div class="calc-row big"><span style="color:#93c5fd;">ROCE</span><span style="color:#93c5fd;">${pct(roce)}</span></div>
+    ${(()=>{ const c=v55Pot({p,fi,ti,pl,ebitda,inv}); return `<div class="calc-row big"><span style="color:#6ee7b7;">EBITDA anual</span><span style="color:#6ee7b7;">${eur(c.eb)}</span></div>
+    <div class="calc-row"><span>Intereses del primer año</span><span style="color:#fca5a5;">−${eur(c.int)}</span></div>
+    <div class="calc-row big"><span style="color:#6ee7b7;">Beneficio anual</span><span style="color:#6ee7b7;">${eur(c.ben)}</span></div>
+    <div class="calc-row big"><span style="color:#93c5fd;">ROCE</span><span style="color:#93c5fd;">${pct(c.roce)}</span></div>
+    <div class="calc-row"><span>🏠 De ese beneficio, baja la deuda</span><span>${eur(c.cap)}</span></div>
+    <div class="calc-row"><span>En dinero, tras las cuotas</span><span style="white-space:nowrap;padding-left:10px;">${eur(c.caja)} · ${pct(c.roceC)}</span></div>`; })()}
     <div class="calc-row"><span>Rent. bruto</span><span>${pct(yld)}</span></div>
     ${pb?`<div class="calc-row"><span>Payback</span><span>${pb.toFixed(1)} años</span></div>`:''}
     <div class="calc-verdict" style="background:${v[2]};color:${v[1]};">${v[0]}</div>
+    <div style="font-size:10px;color:rgba(255,255,255,.55);margin-top:8px;line-height:1.45;">La valoración y el payback usan lo que queda en dinero tras las cuotas.</div>
   </div>`;
 }
 
@@ -3579,8 +3583,8 @@ function rPots(){
               <button class="btn btn-danger btn-xs" onclick="delPot('${p.id}')">🗑</button>
             </div>
           </div>
-          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px;">
-            ${[['EBITDA/año',eur(p.ebitda),'var(--gn)'],['ROCE',pct(p.roce),'var(--bl)'],['Rent. bruto',pct(p.yld),'var(--pu)'],['Inversión',eur(p.inv),'var(--ink2)']].map(([l,v2,c])=>`<div style="background:var(--bg);border-radius:8px;padding:10px;text-align:center;"><div style="font-family:'Syne',sans-serif;font-size:16px;font-weight:700;color:${c};">${v2}</div><div style="font-family:'DM Mono',monospace;font-size:8px;text-transform:uppercase;letter-spacing:.8px;color:var(--ink3);margin-top:3px;">${l}</div></div>`).join('')}
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:10px;margin-top:14px;">
+            ${[['Beneficio/año',eur(v55Pot(p).ben),'var(--gn)'],['En dinero/año',eur(p.ebitda),'var(--gn)'],['ROCE',pct(v55Pot(p).roce),'var(--bl)'],['ROCE en dinero',pct(p.roce),'var(--bl)'],['Rent. bruto',pct(p.yld),'var(--pu)'],['Inversión',eur(p.inv),'var(--ink2)']].map(([l,v2,c])=>`<div style="background:var(--bg);border-radius:8px;padding:10px;text-align:center;"><div style="font-family:'Syne',sans-serif;font-size:16px;font-weight:700;color:${c};">${v2}</div><div style="font-family:'DM Mono',monospace;font-size:8px;text-transform:uppercase;letter-spacing:.8px;color:var(--ink3);margin-top:3px;">${l}</div></div>`).join('')}
           </div>
         </div>
       </div>
@@ -4264,9 +4268,9 @@ function rGastos(){
     const t=facturasDed.filter(x=>x.cat===cc).reduce((s,x)=>s+parseFloat(x.imp||0),0);
     if(t>0) tots.push({c:cc,t});
   });
-  $i('gc-tots').innerHTML=tots.map(x=>`<div class="kpi" style="--kc:var(--rd);padding:10px 14px;flex:1;min-width:110px;"><div class="kpi-accent"></div><div class="kpi-label">${GI[x.c]||''} ${x.c}</div><div class="kpi-value">${eur(x.t)}</div></div>`).join('')||'<div style="color:var(--ink3);font-size:12px;">Sin gastos registrados</div>';
+  $i('gc-tots').innerHTML=v55Tots(tots).map(x=>`<div class="kpi" style="--kc:${x.no?'var(--gn)':'var(--rd)'};padding:10px 14px;flex:1;min-width:110px;"><div class="kpi-accent"></div><div class="kpi-label">${GI[x.c]||''} ${x.c}</div><div class="kpi-value">${eur(x.t)}</div></div>`).join('')||'<div style="color:var(--ink3);font-size:12px;">Sin gastos registrados</div>';
   if(!list.length){tb.innerHTML='<tr><td colspan="8"><div class="empty"><div class="empty-icon">📉</div><p>Sin gastos</p></div></td></tr>';return;}
-  tb.innerHTML=list.map(g=>{const pr=D.props.find(p=>p.id==g.propId);return `<tr><td class="mono" style="font-size:11px;">${g.fecha?fD(g.fecha):'–'}</td><td><div style="font-size:12px;font-weight:500;">${g.desc}</div>${g.notas?`<div style="font-size:10px;color:var(--ink3);">${g.notas}</div>`:''}</td><td>${GI[g.cat]||''} ${g.cat}</td><td style="font-size:11px;color:var(--ink3);">${pr?pr.nom:'General'}</td><td class="mono" style="font-weight:700;color:var(--rd);">${eur(g.imp)}</td><td>${g.ded==='si'?'<span class="badge badge-g">✅ Sí</span>':'<span class="badge badge-r">❌ No</span>'}</td><td style="font-size:11px;color:var(--ink3);">${g.prov||'–'}${g._origenFactura?`<br><span class="badge badge-b" style="font-size:8px;">🧾 Factura ${g._num||''}</span>`:''}</td><td style="display:flex;gap:4px;flex-wrap:wrap;">${g.pdfData?`<button class="pdf-badge green" onclick="openPdf('${g.pdfData}','${g.pdfName||'factura.pdf'}')" style="max-width:120px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;">📄 ${g.pdfName?g.pdfName.slice(0,14):'Factura'}</button>`:''}${g._origenFactura
+  tb.innerHTML=list.map(g=>{const pr=D.props.find(p=>p.id==g.propId);return `<tr><td class="mono" style="font-size:11px;">${g.fecha?fD(g.fecha):'–'}</td><td><div style="font-size:12px;font-weight:500;">${g.desc}</div>${g.notas?`<div style="font-size:10px;color:var(--ink3);">${g.notas}</div>`:''}</td><td>${GI[g.cat]||''} ${g.cat}</td><td style="font-size:11px;color:var(--ink3);">${pr?pr.nom:'General'}</td><td class="mono" style="font-weight:700;color:${v55EsCap(g)?'var(--gn)':'var(--rd)'};">${eur(g.imp)}${v55EsCap(g)?'<div style="font:500 10px DM Sans,sans-serif;">patrimonio, no gasto</div>':''}</td><td>${g.ded==='si'?'<span class="badge badge-g">✅ Sí</span>':'<span class="badge badge-r">❌ No</span>'}</td><td style="font-size:11px;color:var(--ink3);">${g.prov||'–'}${g._origenFactura?`<br><span class="badge badge-b" style="font-size:8px;">🧾 Factura ${g._num||''}</span>`:''}</td><td style="display:flex;gap:4px;flex-wrap:wrap;">${g.pdfData?`<button class="pdf-badge green" onclick="openPdf('${g.pdfData}','${g.pdfName||'factura.pdf'}')" style="max-width:120px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;">📄 ${g.pdfName?g.pdfName.slice(0,14):'Factura'}</button>`:''}${g._origenFactura
       ? `<button class="btn btn-secondary btn-xs" onclick="go(document.querySelector('.nav-item[data-s=\'compras\']'));setTimeout(()=>editCompra('${g.id}'),150);" title="Editar en Facturas">✏️ En Facturas</button>`
       : `<button class="btn btn-ghost btn-xs" onclick="v2AbrirFicha('gasto','${g.id}')" title="Ficha fiscal">📋</button><button class="btn btn-danger btn-xs" onclick="D.gastos=D.gastos.filter(x=>x.id!='${g.id}');saveAndSync();rGastos();toast('Eliminado')">🗑</button>`}</td></tr>`;}).join('');
 }
@@ -6073,7 +6077,7 @@ function rHipotecas(){
     return true;
   });
   const pend=list.reduce((s,h)=>s+parseFloat(h.pend||0),0);
-  const cuotas=list.reduce((s,h)=>s+parseFloat(h.cuota||0),0);
+  const cuotas=list.reduce((s,h)=>s+v55Cuota(h),0);
   const ini=list.reduce((s,h)=>s+capitalInicial(h),0);
   const amortTotal=list.reduce((s,h)=>s+capitalAmortizado(h),0);
   const interesesTotal=list.reduce((s,h)=>s+(h.cuotas||[]).reduce((a,cu)=>a+parseFloat(cu.int||0),0),0);
@@ -6091,7 +6095,7 @@ function rHipotecas(){
     const o=h.ownerId||(p?p.ownerId:'');
     const t=tipoResultante(h);
     const interesMes=parseFloat(h.pend||0)*t/100/12;
-    const capitalMes=Math.max(0,parseFloat(h.cuota||0)-interesMes);
+    const capitalMes=Math.max(0,v55Cuota(h)-interesMes);
     const capIni=capitalInicial(h);
     const capAmort=capitalAmortizado(h);
     const pc=Math.round(pctAmortizado(h));
@@ -6114,7 +6118,7 @@ function rHipotecas(){
         ${capAmort>0?`<span style="color:var(--ink3);">${eur(capAmort)} en ${nCuotas} cuota${nCuotas!==1?'s':''}</span>`:''}
       </div>`:''}
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;">
-        <div style="background:var(--bg);border-radius:var(--r2);padding:8px 10px;"><div style="font-size:9px;color:var(--ink3);font-family:'DM Mono',monospace;text-transform:uppercase;">Cuota/mes</div><div style="font-family:'Syne',sans-serif;font-size:15px;font-weight:700;">${eur(h.cuota,2)}</div>${h.dia?`<div style="font-size:9px;color:var(--ink3);">día ${h.dia}</div>`:''}</div>
+        <div style="background:var(--bg);border-radius:var(--r2);padding:8px 10px;"><div style="font-size:9px;color:var(--ink3);font-family:'DM Mono',monospace;text-transform:uppercase;">Cuota/mes</div><div style="font-family:'Syne',sans-serif;font-size:15px;font-weight:700;">${eur(v55Cuota(h),2)}</div>${!(+h.cuota>0)&&v55Cuota(h)>0?'<div style="font-size:9px;color:var(--ink3);">última registrada</div>':''}${h.dia?`<div style="font-size:9px;color:var(--ink3);">día ${h.dia}</div>`:''}</div>
         <div style="background:var(--bg);border-radius:var(--r2);padding:8px 10px;"><div style="font-size:9px;color:var(--ink3);font-family:'DM Mono',monospace;text-transform:uppercase;">Tipo result.</div><div style="font-family:'Syne',sans-serif;font-size:15px;font-weight:700;color:var(--bl);">${t.toFixed(2)}%</div>${h.tipo==='Variable'?`<div style="font-size:9px;color:var(--ink3);">Eur ${(+h.euribor||0)}% + ${(+h.dif||0)}%${h.bonif?' − '+h.bonif+'%':''}</div>`:''}${v5HtmlUltimoTipo(h,t)}</div>
         <div style="background:var(--bg);border-radius:var(--r2);padding:8px 10px;"><div style="font-size:9px;color:var(--ink3);font-family:'DM Mono',monospace;text-transform:uppercase;">Interés/mes</div><div class="mono" style="font-size:13px;color:var(--rd);">${eur(interesMes,2)}</div></div>
         <div style="background:var(--bg);border-radius:var(--r2);padding:8px 10px;"><div style="font-size:9px;color:var(--ink3);font-family:'DM Mono',monospace;text-transform:uppercase;">Amortiz./mes</div><div class="mono" style="font-size:13px;color:var(--gn);">${eur(capitalMes,2)}</div></div>
@@ -7030,7 +7034,7 @@ function rendimientoInmo(anyo){
   const ingresos = pagos.filter(p=>p.estado==='pagado').reduce((s,p)=>s+parseFloat(p.imp||0),0);
   const gDed = gast.filter(g=>g.ded==='si'&&g.cat!=='Hipoteca').reduce((s,g)=>s+parseFloat(g.imp||0),0)
              + comp.filter(x=>(x.fecha||'').startsWith(anyo)&&fiscalKey(x.ded)==='corriente').reduce((s,x)=>s+parseFloat(x.imp||0),0);
-  const hip  = gast.filter(g=>g.cat==='Hipoteca').reduce((s,g)=>s+parseFloat(g.imp||0),0);
+  const hip  = gast.filter(g=>g.cat==='Hipoteca'&&g.ded==='si').reduce((s,g)=>s+parseFloat(g.imp||0),0);
 
   const amPct = parseFloat((G.cfg||{}).amorti)||3;
   let amort = 0;
@@ -7451,7 +7455,7 @@ function rHist(){
   const mes=gi('hm'),propF=gi('hpf'),div=$i('hist-c');
   if(!mes){div.innerHTML='<div class="empty"><div class="empty-icon">📆</div><p>Selecciona un mes</p></div>';return;}
   const paM=D.pagos.filter(p=>p.mes===mes&&(!propF||(()=>{const inq=D.inqs.find(i=>i.id==p.inqId);return inq&&inq.propId==propF;})()));
-  const gaM=D.gastos.filter(g=>g.fecha&&g.fecha.startsWith(mes)&&(!propF||g.propId==propF));
+  const gaM=D.gastos.filter(g=>(v54MesG(g)||g.fecha||'').startsWith(mes)&&(!propF||g.propId==propF));
   const ing=paM.filter(p=>p.estado==='pagado').reduce((s,p)=>s+p.imp,0);
   const ingP=paM.filter(p=>p.estado!=='pagado').reduce((s,p)=>s+p.imp,0);
   const gaT=gaM.reduce((s,g)=>s+g.imp,0);
@@ -7829,7 +7833,7 @@ function datosFiscales(ownerId, anyo){
   const inqs     = D.inqs.filter(i=>!ownerId || idsProps.includes(i.propId));
   const idsInqs  = inqs.map(i=>i.id);
   const pagos    = D.pagos.filter(p=>(!ownerId||idsInqs.includes(p.inqId)) && (p.mes||'').startsWith(anyo));
-  const gastos   = D.gastos.filter(g=>(!ownerId||(g.propId&&idsProps.includes(g.propId))) && (g.fecha||'').startsWith(anyo));
+  const gastos   = D.gastos.filter(g=>(!ownerId||(g.propId&&idsProps.includes(g.propId))) && v54FisF(g).startsWith(anyo));
   const compras  = (D.compras||[]).filter(x=>!ownerId || ownerDe(x)==ownerId);
   const comprasA = compras.filter(x=>(x.fecha||'').startsWith(anyo));
   const conts    = D.conts.filter(co=>{
@@ -8501,7 +8505,7 @@ function rInfs(){
       <div class="fiscal-row"><span class="fiscal-label">Base de datos</span><span class="fiscal-val">${act} activos · ${pas} pasados</span></div>
     </div>
     <div class="card"><div class="card-title">🏆 Ranking de pisos</div>
-      ${D.props.length?D.props.map(p=>{const iqs=D.inqs.filter(i=>i.propId==p.id&&i.estado==='ACTIVO');const r=iqs.reduce((s,i)=>s+parseFloat(i.alq||0),0);const gP=D.gastos.filter(g=>g.propId==p.id).reduce((s,g)=>s+g.imp,0);const o16=v16EstHabs(p),pc=o16.N?Math.round(o16.occ.length/o16.N*100):0;const y=p.precio&&r?(r*12/p.precio*100).toFixed(1):'–';return `<div style="padding:10px 0;border-bottom:1px solid var(--line);"><div style="display:flex;justify-content:space-between;margin-bottom:5px;"><span style="font-weight:600;font-size:13px;">${p.nom}</span><span class="mono" style="color:var(--gn);font-weight:700;">${r}€/mes</span></div><div style="display:flex;gap:12px;font-size:11px;color:var(--ink3);"><span>Rent.: ${y}%</span><span>Ocu: ${pc}% (${o16.occ.length}/${o16.N}${o16.res.length?' · '+o16.res.length+' res.':''})</span><span>Gastos: ${eur(gP)}</span></div></div>`;}).join(''):'<div class="empty" style="padding:20px;"><p>Sin pisos</p></div>'}
+      ${D.props.length?D.props.map(p=>{const iqs=D.inqs.filter(i=>i.propId==p.id&&i.estado==='ACTIVO');const r=iqs.reduce((s,i)=>s+parseFloat(i.alq||0),0);const gP=v55GasPiso(p.id);const o16=v16EstHabs(p),pc=o16.N?Math.round(o16.occ.length/o16.N*100):0;const y=p.precio&&r?(r*12/p.precio*100).toFixed(1):'–';return `<div style="padding:10px 0;border-bottom:1px solid var(--line);"><div style="display:flex;justify-content:space-between;margin-bottom:5px;"><span style="font-weight:600;font-size:13px;">${p.nom}</span><span class="mono" style="color:var(--gn);font-weight:700;">${r}€/mes</span></div><div style="display:flex;gap:12px;font-size:11px;color:var(--ink3);"><span>Rent.: ${y}%</span><span>Ocu: ${pc}% (${o16.occ.length}/${o16.N}${o16.res.length?' · '+o16.res.length+' res.':''})</span><span>Gastos: ${eur(gP)}</span></div></div>`;}).join(''):'<div class="empty" style="padding:20px;"><p>Sin pisos</p></div>'}
     </div>`;
   const totP2=D.pagos.filter(p=>p.estado==='pagado').reduce((s,p)=>s+p.imp,0);
   $i('inf-pisos').innerHTML=`<div class="card-title">💳 Ingresos por piso</div>${D.props.length?D.props.map(p=>{const ingP=D.pagos.filter(pa=>{const inq=D.inqs.find(i=>i.id==pa.inqId);return inq&&inq.propId==p.id&&pa.estado==='pagado';}).reduce((s,pa)=>s+pa.imp,0);const pc2=totP2?Math.round(ingP/totP2*100):0;return `<div style="margin-bottom:12px;"><div style="display:flex;justify-content:space-between;margin-bottom:4px;font-size:12px;"><span>${p.nom}</span><span class="mono" style="color:var(--gn);">${eur(ingP)}</span></div><div class="pbar"><div class="pbar-fill" style="width:${pc2}%;background:var(--acc);"></div></div></div>`;}).join(''):'<div class="empty" style="padding:20px;"><p>Sin pisos</p></div>'}`;
@@ -8699,7 +8703,7 @@ function serieHistoricoIngresos(){
   while(cur<=dFin && guard<400){
     const mk=cur.v12Dia().slice(0,7);
     const ing=pagos.filter(p=>p.mes===mk&&p.estado==='pagado').reduce((s,p)=>s+parseFloat(p.imp||0),0);
-    const gas=(D.gastos||[]).filter(g=>(g.fecha||'').startsWith(mk)).reduce((s,g)=>s+parseFloat(g.imp||0),0)
+    const gas=(D.gastos||[]).filter(g=>(v54MesG(g)||g.fecha||'').startsWith(mk)).reduce((s,g)=>s+parseFloat(g.imp||0),0)
              +(D.compras||[]).filter(x=>(x.fecha||'').startsWith(mk)).reduce((s,x)=>s+parseFloat(x.imp||0),0);
     serie.push({mes:mk, ing, gas, neto:ing-gas});
     cur.setMonth(cur.getMonth()+1);
@@ -8849,7 +8853,7 @@ function rCartera(){
 
   el.innerHTML=`
     <div class="card-title">📊 Resumen de la cartera · ${props.length} inmueble${props.length!==1?'s':''}</div>
-    ${v17Cajas({patBruto,patNeto,deudaTotal,roce:roceGlobal,rentB:rentBrutaGlobal,ebitdaMes,ingMes,gasMes,cuoMes,lq:_lq,tr:_tr})}
+    ${v17Cajas({patBruto,patNeto,deudaTotal,roce:roceGlobal,rentB:rentBrutaGlobal,ebitdaMes,ingMes,gasMes,cuoMes,...v55Extra(),lq:_lq,tr:_tr})}
     <div style="margin-top:14px;">
       <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--ink3);margin-bottom:4px;">
         <span>Habitaciones ocupadas</span><span>Libres</span>
@@ -8888,7 +8892,7 @@ function rCartera(){
     </div>
 
     <div style="font-family:'DM Mono',monospace;font-size:8.5px;text-transform:uppercase;letter-spacing:1px;color:var(--ink3);margin:18px 0 8px;">Desglose por inmueble</div>
-    <div class="tbl-wrap"><table><thead><tr><th>Inmueble</th><th class="n">Ocupación</th><th class="n">Valor</th><th class="n">Deuda</th><th class="n">Neto</th><th class="n">Ingresos ${v21PerCorto()}</th><th class="n">Beneficio ${v21PerCorto()}</th><th class="n">Dinero propio</th><th class="n" title="Flujo de caja previsto al mes con los contratos de hoy: rentas + media de suministros cobrados − media de gastos del último año − cuotas de los préstamos">Previsto/mes</th><th class="n">ROCE</th></tr></thead><tbody>
+    <div class="tbl-wrap"><table><thead><tr><th>Inmueble</th><th class="n">Ocupación</th><th class="n">Valor</th><th class="n">Deuda</th><th class="n">Neto</th><th class="n">Ingresos ${v21PerCorto()}</th><th class="n">Beneficio ${v21PerCorto()}</th><th class="n">Dinero propio</th><th class="n" title="Flujo de caja previsto al mes con los contratos de hoy: rentas + media de suministros cobrados − media de gastos del último año − intereses (el capital no resta: baja la deuda)">Previsto/mes</th><th class="n">ROCE</th></tr></thead><tbody>
     ${props.map(p=>{
       const va=valorActualizadoPiso(p);
       const valor=va.valor||parseFloat(p.tasacion||p.mercado||p.precio||0);
@@ -10211,6 +10215,7 @@ function v2EtqItem(it){ if(!it.virt||!it.reparto) return it.con; const p=(D.prop
 function v2Periodo(it){
   if(it.pIni&&it.pFin&&it.pFin>=it.pIni) return [it.pIni,it.pFin];
   // Intereses de una cuota: se devengan durante el mes que liquida esa cuota, no el de su cobro
+  if(it.ref&&it.ref.fis54) return [it.ref.fis54,v4FinMes(it.ref.fis54)];   // v4.54: el recibo vence en el mes del cargo
   const mcu=(it.notas||'').match(/\[cuota:[^:\]]+:(\d{4}-\d{2})\]/);
   if(mcu){ const [yy,mm]=mcu[1].split('-').map(Number); return [mcu[1]+'-01', mcu[1]+'-'+String(new Date(yy,mm,0).getDate()).padStart(2,'0')]; }
   if(!it.fecha) return [null,null];
@@ -18581,12 +18586,12 @@ function v20Pisos(){
       det(k,{pid, t:'ing', imp:v, total:imp, dd:f.dd, dm:f.dm, fecha:p.fecha||'', txt:(p.con||'Cobro')+' · '+quien});
     });
     const gasto=(x,src)=>{
-      if(!x) return; const f=x.fecha||x.fPago, imp=+x.imp||0; if(!/^\d{4}-\d{2}-\d{2}/.test(f||'')||f>hoy||!imp) return;
+      if(!x) return; const f=x.fecha||x.fPago, imp=+x.imp||0, cm=src==='gasto'?v54MesG(x):''; if(!/^\d{4}-\d{2}-\d{2}/.test(f||'')||(f>hoy&&!(cm&&cm<=hoy.slice(0,7)))||!imp) return;
       const pid=x.propId&&pById.has(String(x.propId))?String(x.propId):'';
       // v4.21: el mismo titular que el Dashboard (la hipoteca, de quien la paga según Hipotecas)
       const c=v22Clase(x,src), tit=v22Titular(x,src,pid,f,c,dis);
       if(String(tit)!==yo) return;
-      const tipo=['int','cap','cuo'].includes(c.t)?'hip':c.t==='inv'?'inv':'opex', k=f.slice(0,7), cp=pid||'__gen';
+      const tipo=['int','cap','cuo'].includes(c.t)?'hip':c.t==='inv'?'inv':'opex', k=cm||f.slice(0,7), cp=pid||'__gen';
       let net=imp, nota='';
       if(src==='compra'&&x.itpPagoId&&typeof v26PagoDe==='function'){ const pg=v26PagoDe(x); if(pg&&pg.estado==='pagado'){ net=imp-(+pg.imp||0); nota=' (te lo devuelve '+v26NomInq(pg.inqId)+')'; } }
       if(src==='compra'&&c.t==='sum'){ const o=VV.fact.get(String(x.id)); if(o&&o.ent) return;
@@ -19721,8 +19726,8 @@ function v22Lineas(){
   const cobro=o=>{ const pid=pidOk(o.pid); if(!pid){ o.own=''; out.push(o); return; }
     const R=reparto(pid,o.k); if(R.parts.length===1){ o.own=R.parts[0][0]; out.push(o); return; }
     let acc=0; R.parts.forEach(([own,dd],i)=>{ const v=i===R.parts.length-1?o.imp-acc:o.imp*dd/R.dm; acc+=v; out.push(Object.assign({},o,{own,imp:v,dias:dd,dm:R.dm,total:o.imp})); }); };
-  (D.gastos||[]).forEach(g=>{ if(!g) return; const f=g.fecha||g.fPago, imp=+g.imp||0; if(!okF(f)||!imp) return; const c=v22Clase(g,'gasto');
-    out.push({k:f.slice(0,7), f, pid:String(g.propId||''), own:v22Titular(g,'gasto',pidOk(g.propId),f,c,dis), t:c.t==='sum'?'sumF':c.t, g:c.g||'', imp, txt:(g.cat||'Gasto')+(g.desc?' · '+g.desc:''), src:'gasto', id:g.id}); });
+  (D.gastos||[]).forEach(g=>{ if(!g) return; const f=g.fecha||g.fPago, imp=+g.imp||0, cm=v54MesG(g); if(!(okF(f)||(cm&&cm<=hoy.slice(0,7)&&/^\d{4}-\d{2}-\d{2}/.test(f||'')))||!imp) return; const c=v22Clase(g,'gasto');
+    out.push({k:cm||f.slice(0,7), cu54:cm, f, pid:String(g.propId||''), own:v22Titular(g,'gasto',pidOk(g.propId),f,c,dis), t:c.t==='sum'?'sumF':c.t, g:c.g||'', imp, txt:(g.cat||'Gasto')+(g.desc?' · '+g.desc:'')+v54Cola(g,f), src:'gasto', id:g.id}); });
   (D.compras||[]).forEach(x=>{ if(!x) return; const f=x.fecha||x.fPago, imp=+x.imp||0; if(!okF(f)||!imp) return;
     const c=v22Clase(x,'compra'), k=f.slice(0,7), pid=String(x.propId||''), own=v22Titular(x,'compra',pidOk(x.propId),f,c,dis), txt='Factura · '+(x.con||'')+(x.emp?' · '+x.emp:'');
     if(c.t!=='sum'){ out.push({k,f,pid,own,t:c.t,g:c.g||'',imp,txt,src:'compra',id:x.id}); return; }
@@ -19919,7 +19924,7 @@ function v22VerDesglose(){
       return '<tr'+(s?'':' style="color:var(--ink3);"')+'><td style="white-space:nowrap;">'+(l.f?v4F2(l.f):v17MesTxt(l.k,false))+'</td><td>'+v4Esc(l.txt)+(l.dias?'<span style="color:var(--ink3);font-size:10.5px;"> · '+l.dias+' de '+l.dm+' días de '+v4Esc(v23NomOwn(l.own)||'nadie')+' (de '+eur(l.total,2)+')</span>':'')+'</td><td style="white-space:nowrap;">'+v4Esc(nomP(l.pid))+'</td><td style="white-space:nowrap;">'+v4Esc(v23NomOwn(l.own)||'—')+'</td><td style="white-space:nowrap;">'+v4Esc(l.t==='exp'?l.g:V22_ET[l.t]||l.t)+'</td><td class="n mono" style="white-space:nowrap;color:'+(s?(v>=0?'var(--gn)':'var(--rd)'):'var(--ink3)')+';">'+(s?(v>=0?'+':'−')+eur(Math.abs(l.imp),2):'('+eur(l.imp,2)+')')+'</td></tr>'; }).join('');
     const tablaM='<details style="margin-top:14px;"'+(ms.length<=25?' open':'')+'><summary style="cursor:pointer;font-size:12.5px;font-weight:600;color:var(--ink2);">📋 Cada cobro y cada gasto ('+ms.length+')</summary>'
       +'<div class="tbl-wrap" style="max-height:420px;overflow:auto;margin-top:8px;"><table><thead><tr><th>Fecha</th><th>Concepto</th><th>Piso</th><th>De</th><th>Cuenta como</th><th class="n">Importe</th></tr></thead><tbody>'+(filasM||'<tr><td colspan="6" style="color:var(--ink3);">Sin movimientos en este periodo.</td></tr>')+'</tbody></table></div>'
-      +'<div style="font-size:10.5px;color:var(--ink3);margin-top:6px;line-height:1.5;">Entre paréntesis y en gris, lo que no suma ni resta (pendiente, o lo que pagan los inquilinos y aún no han pagado). Los cobros van en el mes al que corresponden; las facturas y gastos, por su fecha.</div></details>';
+      +'<div style="font-size:10.5px;color:var(--ink3);margin-top:6px;line-height:1.5;">Entre paréntesis y en gris, lo que no suma ni resta (pendiente, o lo que pagan los inquilinos y aún no han pagado). Los cobros y las cuotas de hipoteca van en el mes al que corresponden; las facturas y los demás gastos, por su fecha.</div></details>';
     const h='<div style="font:600 10px \'DM Mono\',monospace;text-transform:uppercase;letter-spacing:1.2px;color:var(--ink3);margin:16px 0 6px;">';
     v4Modal('📊 Resultados · '+v4Esc(P.txt)+(tf?' · '+v4Esc(tf):''),ctl
       +'<div id="v22-cascada" style="border-bottom:1px solid var(--line);">'+fil+'</div>'+cuadre
@@ -20997,7 +21002,7 @@ async function v26Copias(){
 // ── Descargar una copia completa (las dos partes) a tu dispositivo ──
 function v26DescargarCopia(){
   const leer=k=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } };
-  const o={app:'RentaControl · Gentaury', version:'4.53', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
+  const o={app:'RentaControl · Gentaury', version:'4.55', fecha:new Date().toISOString(), rentacontrol:WS==='gentaury'?D:leer(WS_CFG.gentaury.key), personal:WS==='personal'?D:leer(WS_CFG.personal.key)};
   const blob=new Blob([JSON.stringify(o)],{type:'application/json'}), a=document.createElement('a'), d=new Date();
   a.href=URL.createObjectURL(blob); a.download='rentacontrol_copia_completa_'+d.v12Dia()+'_'+v26Hhmm(d).replace(':','')+'.json'; document.body.appendChild(a); a.click();
   setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(e){} },2000);
@@ -21180,10 +21185,10 @@ function v26Cartera(){
   const pr=v26PisosRenta(F); let hT=0, hO=0, hR=0; pr.forEach(p=>{ hT+=parseInt(p.habs)||0; const o=v16EstHabs(p); hO+=o.occ.length; hR+=o.res.length; });
   const pct=hT>0?Math.round(hO/hT*100):0, libres=hT-hO-hR, lq=v26Liq(F);
   let tr=null; try{ tr=v26ConProps(pr,()=>v9StatsAlq()); }catch(e){ tr=null; }
-  const o={patBruto:T.patBruto, patNeto:T.patNeto, deudaTotal:T.deudaTotal, roce:T.roce, rentB:T.rentB, ebitdaMes:T.ebitdaMes, ingMes:T.ingMes, gasMes:T.gasMes, cuoMes:T.cuoMes, lq, tr};
+  const o={patBruto:T.patBruto, patNeto:T.patNeto, deudaTotal:T.deudaTotal, roce:T.roce, rentB:T.rentB, ebitdaMes:T.ebitdaMes, ingMes:T.ingMes, gasMes:T.gasMes, cuoMes:T.cuoMes, intMes:T.intMes, cajaMes:T.cajaMes, roceCaja:T.roceCaja, lq, tr};
   const hs=v26HipsDe(own,F.pid), amort=hs.reduce((s,h)=>s+capitalAmortizado(h),0), nCu=hs.reduce((s,h)=>s+((h.cuotas||[]).length),0), intr=hs.reduce((s,h)=>s+(h.cuotas||[]).reduce((a,cu)=>a+parseFloat(cu.int||0),0),0);
   const pB=T.patBruto, dT=T.deudaTotal, tv=v26TxtVista(F);
-  const nota=own?'<div style="font-size:11px;color:var(--ink3);line-height:1.55;margin:-4px 0 10px;">Valor: la parte de '+v4Esc(v23NomOwn(own))+' ('+T.det.map(d=>{ const pc=Math.round(d.parte.s*100)+' %', tx=d.parte.txt||'sin derechos'; return v4Esc(d.p.nom)+': '+tx+(d.parte.s>0&&d.parte.s<1&&!tx.endsWith(pc)?' = '+pc:''); }).join('; ')+'; art. 26.a de la Ley 29/1987 del ISD) · Deuda: las hipotecas que paga · Liquidez: sus cuentas · Fondos y bolsa: los suyos · ROCE: su flujo previsto (sin las hipotecas que pagan otros) × 12 ÷ dinero propio de estos pisos (precio + inversiones en ellos − préstamos); los fondos no entran en el ROCE.</div>'
+  const nota=own?'<div style="font-size:11px;color:var(--ink3);line-height:1.55;margin:-4px 0 10px;">Valor: la parte de '+v4Esc(v23NomOwn(own))+' ('+T.det.map(d=>{ const pc=Math.round(d.parte.s*100)+' %', tx=d.parte.txt||'sin derechos'; return v4Esc(d.p.nom)+': '+tx+(d.parte.s>0&&d.parte.s<1&&!tx.endsWith(pc)?' = '+pc:''); }).join('; ')+'; art. 26.a de la Ley 29/1987 del ISD) · Deuda: las hipotecas que paga · Liquidez: sus cuentas · Fondos y bolsa: los suyos · ROCE: su beneficio previsto (sin los intereses que pagan otros) × 12 ÷ dinero propio de estos pisos (precio + inversiones en ellos − préstamos); los fondos no entran en el ROCE.</div>'
     :F.pid?'<div style="font-size:11px;color:var(--ink3);line-height:1.55;margin:-4px 0 10px;">Valor, hipotecas y ROCE de este piso. La liquidez no se suma: las cuentas son de cada persona, no de un piso.</div>':'';
   el.innerHTML='<div class="card-title">📊 Resumen · '+v4Esc(tv)+' · '+props.length+' inmueble'+(props.length!==1?'s':'')+'</div>'+nota
     +v17Cajas(o)
@@ -21195,7 +21200,7 @@ function v26Cartera(){
     +'<div style="display:flex;justify-content:space-between;font-size:11px;margin-top:5px;"><span style="color:var(--gn);font-weight:600;">'+eur(pB-dT)+' ('+(pB>0?((pB-dT)/pB*100).toFixed(0):100)+'%)</span><span style="color:var(--rd);font-weight:600;">'+eur(dT)+' (LTV '+(pB>0?(dT/pB*100).toFixed(1):0)+'%)</span></div>'
     +(amort>0||nCu>0?'<div style="margin-top:10px;padding:10px 12px;background:var(--gn-l,rgba(16,185,129,.08));border:1px solid rgba(16,185,129,.25);border-radius:var(--r2);font-size:11.5px;color:var(--ink2);line-height:1.6;">🏠 Con '+nCu+' cuota'+(nCu!==1?'s':'')+' pagada'+(nCu!==1?'s':'')+' ya '+(own?'ha':'has')+' convertido <strong style="color:var(--gn);">'+eur(amort)+'</strong> de deuda en patrimonio propio'+(intr>0?' · '+eur(intr)+' en intereses deducibles':'')+'.</div>':'')+'</div>'
     +'<div style="font-family:\'DM Mono\',monospace;font-size:8.5px;text-transform:uppercase;letter-spacing:1px;color:var(--ink3);margin:18px 0 8px;">Desglose por inmueble'+(own?' · lo de '+v4Esc(v23NomOwn(own)):'')+'</div>'
-    +'<div class="tbl-wrap"><table><thead><tr><th>Inmueble</th><th class="n">Ocupación</th><th class="n">'+(own?'Su valor':'Valor')+'</th><th class="n">Deuda</th><th class="n">Neto</th><th class="n">Ingresos '+v21PerCorto()+'</th><th class="n">Beneficio '+v21PerCorto()+'</th><th class="n">Dinero propio</th><th class="n" title="Flujo de caja previsto al mes con los contratos de hoy">Previsto/mes</th><th class="n" title="ROCE previsto de cada piso: flujo previsto con los contratos de hoy × 12 ÷ su dinero propio (no cambia con el periodo)">ROCE previsto</th></tr></thead><tbody>'
+    +'<div class="tbl-wrap"><table><thead><tr><th>Inmueble</th><th class="n">Ocupación</th><th class="n">'+(own?'Su valor':'Valor')+'</th><th class="n">Deuda</th><th class="n">Neto</th><th class="n">Ingresos '+v21PerCorto()+'</th><th class="n">Beneficio '+v21PerCorto()+'</th><th class="n">Dinero propio</th><th class="n" title="Beneficio previsto al mes con los contratos de hoy: ingresos − gastos − intereses">Previsto/mes</th><th class="n" title="ROCE previsto de cada piso: beneficio previsto con los contratos de hoy × 12 ÷ su dinero propio (no cambia con el periodo)">ROCE previsto</th></tr></thead><tbody>'
     +T.det.map(d=>{ const p=d.p, f17=v17FactPiso(p), o16=v16EstHabs(p), tot=parseInt(p.habs)||0, oc=o16.occ.length, pc=tot>0?Math.round(oc/tot*100):0, cobra=!own||v22Dis(p.id,hoy)===own;
       return '<tr><td style="font-weight:600;font-size:12px;">'+v4Esc(p.nom)+(own&&d.parte.s>0&&d.parte.s<1?' <span style="font-weight:400;font-size:10px;color:var(--ink3);">('+Math.round(d.parte.s*100)+' %)</span>':'')+'</td>'
         +'<td class="n mono" style="white-space:nowrap;">'+(cobra?'<span style="font-weight:700;color:'+(pc>=90?'var(--gn)':pc>=70?'var(--ye)':'var(--rd)')+';">'+pc+'%</span> <span style="color:var(--ink3);font-size:10px;">'+oc+'/'+tot+'</span>':'<span style="color:var(--ink3);font-size:10px;">no cobra</span>')+'</td>'
@@ -22884,9 +22889,9 @@ function v35Meses(P,kIni){
 function v35Roce(P,T,F){
   F=F||(typeof v23Fil==='function'?v23Fil():{own:'',pid:''});
   const kIni=v21Inicio(F), ms=v35Meses(P,kIni); if(!ms.length) return {sinDatos:true};
-  const flujo=v17R((T.ben||0)-(T.cap||0)), n=ms.length, cap=ms.reduce((s,k)=>s+v35CapMes(k,F),0)/n, media=v17R(flujo/n);
+  const flujo=v17R(T.ben||0), caja=v17R((T.ben||0)-(T.cap||0)), n=ms.length, cap=ms.reduce((s,k)=>s+v35CapMes(k,F),0)/n, media=v17R(flujo/n);
   if(!(cap>0)) return {sinCap:true, flujo, n, media};
-  return {roce:flujo/n*12/cap*100, flujo, n, media, cap:v17R(cap), desde:ms[0], hasta:ms[ms.length-1]}; }
+  return {roce:flujo/n*12/cap*100, caja, roceCaja:caja/n*12/cap*100, flujo, n, media, cap:v17R(cap), desde:ms[0], hasta:ms[ms.length-1]}; }
 function v35Sig(x){ return (x<0?'−':'+')+eur(Math.abs(x)); }
 function v35RoceCaja(o,P,T,sub,wn,flujoTxt,tFlujo){
   let R=null; try{ R=v35Roce(P,T); }catch(e){ console.warn('v35Roce',e); }
@@ -23692,8 +23697,8 @@ v17Cajas=function(o){
   const avisoCuotas=faltan?sub('⚠️ falta'+(faltan===1?'':'n')+' '+faltan+' cuota'+(faltan===1?'':'s')+' de hipoteca por registrar',wn+'color:var(--rd);'):'';
   const itpInq=v17R((T.itpR||0)+(T.itpP||0));
   const noCuentan=[T.inqPagan?eur(T.inqPagan)+' de suministros que pagan los inquilinos':'',itpInq?eur(itpInq)+' de ITP que pagan los inquilinos':''].filter(Boolean);
-  const flujo='flujo previsto '+eur(o.ebitdaMes)+'/mes'+(o.rentB!==null&&o.rentB!==undefined&&isFinite(o.rentB)?' · rent. bruta '+o.rentB.toFixed(1)+'%':'');
-  const tFlujo='Flujo de caja previsto al mes con los contratos de hoy: '+eur(o.ingMes)+' de ingresos − '+eur(o.gasMes)+' de gastos (media del último año) − '+eur(o.cuoMes)+' de cuotas de los préstamos.';
+  const flujo='beneficio previsto '+eur(o.ebitdaMes)+'/mes'+(o.rentB!==null&&o.rentB!==undefined&&isFinite(o.rentB)?' · rent. bruta '+o.rentB.toFixed(1)+'%':'');
+  const tFlujo=v55TxtPrev(o);
   let ingB=0; try{ if(typeof v30Clasificar==='function'){ const FL=(typeof v23Fil==='function')?v23Fil():null; ingB=v22Tot(v22Lineas(),l=>P.en(l.k)&&(!FL||v23Pasa(l,FL))&&l.banco).ing; } }catch(e){}
   const top=v41Conceptos(T).filter(c=>c[1]>0.004).sort((a,b)=>b[1]-a[1]).slice(0,3).map(c=>c[0].replace(' (tu parte)','').replace(/,.*$/,'').toLowerCase()+' '+eur(c[1]));
   const mg=T.ing>0.004?T.ebitda/T.ing*100:null;
@@ -23712,8 +23717,8 @@ v17Cajas=function(o){
       {vc:'var(--rd)',click:D_,title:'Lo que cuesta tener los pisos alquilados '+cuando+': suministros (solo tu parte), comunidad, IBI y tasas, seguros, mantenimiento, limpieza, gestoría y anuncios. No incluye la hipoteca (ni intereses ni capital) ni las inversiones. Pulsa para ver el desglose.'})
     +v17Caja('EBITDA',eur(T.ebitda),sub((mg!==null?'margen '+mg.toFixed(0).replace('-','−')+' % · ':'')+'facturado − explotación',wn)+sub('antes de intereses, IRPF y amortizaciones',mu),
       {vc:T.ebitda>=0?V41_EB:'var(--rd)',click:'v41Abrir()',title:'EBITDA '+cuando+' = facturado ('+eur(T.ing,2)+') − gastos de explotación ('+eur(T.expl,2)+'). Lo que generan los pisos antes de pagar la hipoteca, el IRPF y las amortizaciones: no depende de cómo se financió cada piso, así que sirve para compararlos. Pulsa para verlo por piso y por concepto.'}).replace('class="cartera-box"','class="cartera-box v41-ebitda"')
-    +v17Caja('Beneficio',eur(T.ben),sub('EBITDA − '+eur(T.fin)+' de intereses'+(T.cuo?' (y cuotas sin desglosar)':'')+' · antes del IRPF',wn)+(T.ing>0&&T.ben>0?sub(v22Pct(T.ben,T.ing)+' de lo facturado',mu):'')+avisoCuotas,
-      {vc:T.ben>=0?'var(--gn)':'var(--rd)',click:D_,title:'Lo que ganas '+cuando+': EBITDA '+eur(T.ebitda,2)+' − intereses de la hipoteca '+eur(T.fin,2)+'. No resta el capital de la hipoteca (tu deuda baja: es patrimonio que ganas) ni lo invertido en los pisos. Antes del IRPF y sin la amortización fiscal del piso (no es dinero que salga). Pulsa para ver el desglose.'})
+    +v17Caja('Beneficio',eur(T.ben),sub('EBITDA − '+eur(T.fin)+' de intereses'+(T.cuo?' (y cuotas sin desglosar)':'')+' · antes del IRPF',wn)+(T.ing>0&&T.ben>0?sub(v22Pct(T.ben,T.ing)+' de lo facturado',mu):'')+v55Cap(T,sub,wn)+avisoCuotas,
+      {vc:T.ben>=0?'var(--gn)':'var(--rd)',click:D_,title:'Lo que ganas '+cuando+': EBITDA '+eur(T.ebitda,2)+' − intereses de la hipoteca '+eur(T.fin,2)+'. El capital de la hipoteca'+(T.cap>0.004?' ('+eur(T.cap,2)+')':'')+' no se resta, porque baja la deuda y sube tu patrimonio: ya está dentro del beneficio. Tampoco resta lo invertido en los pisos. Antes del IRPF y sin la amortización fiscal del piso (no es dinero que salga). Pulsa para ver el desglose.'})
     +v43Caja(P,T,sub,wn,mu,cuando)
     +'</div>'
     +(typeof v30Tira==='function'?v30Tira(P,T):'')
@@ -23731,26 +23736,26 @@ function v41Bloque(){
   const hd='<div class="v41-hd"><div class="v41-tt">Cuenta de resultados · '+v4Esc(cuando)+(v23TxtFil(FL)?' · '+v4Esc(v23TxtFil(FL)):'')+'</div>'+seg+'</div>';
   const cuerpo=_v41Vista==='concepto'?v41Matriz(C,filas,T,Ts):v41PorPiso(C,filas,T,Ts);
   return '<div class="v41-blk" id="v41-blk">'+hd+cuerpo
-    +'<div class="v41-nota"><strong>Facturado</strong> = rentas y otros cobros (sin fianzas ni lo que pagan los inquilinos de suministros). <strong>EBITDA</strong> = facturado − gastos de explotación: lo que genera cada piso antes de la hipoteca, el IRPF y las amortizaciones. <strong>Beneficio</strong> = EBITDA − intereses (antes del IRPF). Lo que os pasáis entre vosotros y lo que ganan los fondos van en «Beneficio total», por persona. Pulsa un piso para ver su ficha: conceptos, suministros, habitaciones y mes a mes.</div></div>';
+    +'<div class="v41-nota"><strong>Facturado</strong> = rentas y otros cobros (sin fianzas ni lo que pagan los inquilinos de suministros). <strong>EBITDA</strong> = facturado − gastos de explotación: lo que genera cada piso antes de la hipoteca, el IRPF y las amortizaciones. <strong>Beneficio</strong> = EBITDA − intereses (antes del IRPF).'+(T.cap>0.004?' <strong>Deuda pagada</strong> = capital de la hipoteca que devuelves: es patrimonio, ya está dentro del beneficio y no se resta.':'')+' Lo que os pasáis entre vosotros y lo que ganan los fondos van en «Beneficio total», por persona. Pulsa un piso para ver su ficha: conceptos, suministros, habitaciones y mes a mes.</div></div>';
 }
 function v41PorPiso(C,filas,T,Ts){
-  const max=Math.max(1,...filas.map(o=>Math.abs(o.X.ebitda)),Math.abs(Ts.ebitda||0));
+  const max=Math.max(1,...filas.map(o=>Math.abs(o.X.ebitda)),Math.abs(Ts.ebitda||0)), hayC=T.cap>0.004, kvC=X=>hayC&&X.cap>0.004?'<div><span>🏠 Deuda pagada</span><b>'+v41F(X.cap)+'</b></div>':'';
   const bar=v=>Math.abs(v)<0.5?'':'<span class="v41-bar" style="width:'+Math.max(2,Math.round(Math.abs(v)/max*56))+'px;background:'+(v>=0?V41_EB:'var(--rd)')+';"></span>';
   const fila=(nom,X,pid,cls)=>'<tr class="'+(cls||'')+(pid?' v41-cl':'')+'"'+(pid?' onclick="v41Piso(\''+pid+'\')" title="Ver la ficha de '+v4Esc(nom.replace(/<[^>]+>/g,''))+'"':'')+'><td>'+nom+'</td>'
     +'<td style="color:var(--gn);">'+v41F(X.ing)+'</td><td style="color:var(--rd);">'+v41F(-X.expl)+'</td>'
     +'<td style="color:'+(X.ebitda>=0?V41_EB:'var(--rd)')+';font-weight:700;">'+(cls?'':bar(X.ebitda))+v41F(X.ebitda)+'</td><td style="color:var(--ink2);">'+v41Pc(X.ebitda,X.ing)+'</td>'
-    +'<td style="color:'+(X.fin?'var(--rd)':'var(--ink3)')+';">'+(X.fin?v41F(-X.fin):'—')+'</td><td style="color:'+v41Col(X.ben)+';font-weight:700;">'+v41F(X.ben)+'</td></tr>';
-  const tab='<div class="tbl-wrap v41-tabp"><table class="v41-t v41-mxt"><thead><tr><th>Piso</th><th title="Rentas y otros cobros">Facturado</th><th title="Suministros (tu parte), comunidad, IBI, seguros, mantenimiento…">Gastos explot.</th><th>EBITDA</th><th title="EBITDA ÷ facturado">Margen</th><th title="Intereses de la hipoteca">Intereses</th><th title="EBITDA − intereses, antes del IRPF">Beneficio</th></tr></thead><tbody>'
+    +'<td style="color:'+(X.fin?'var(--rd)':'var(--ink3)')+';">'+(X.fin?v41F(-X.fin):'—')+'</td><td style="color:'+v41Col(X.ben)+';font-weight:700;">'+v41F(X.ben)+'</td>'+(hayC?'<td style="color:var(--ink2);">'+(X.cap>0.004?v41F(X.cap):'—')+'</td>':'')+'</tr>';
+  const tab='<div class="tbl-wrap v41-tabp"><table class="v41-t v41-mxt"><thead><tr><th>Piso</th><th title="Rentas y otros cobros">Facturado</th><th title="Suministros (tu parte), comunidad, IBI, seguros, mantenimiento…">Gastos explot.</th><th>EBITDA</th><th title="EBITDA ÷ facturado">Margen</th><th title="Intereses de la hipoteca">Intereses</th><th title="EBITDA − intereses, antes del IRPF">Beneficio</th>'+(hayC?'<th title="Capital de la hipoteca devuelto: patrimonio que ya está dentro del beneficio">🏠 Deuda pagada</th>':'')+'</tr></thead><tbody>'
     +filas.map(o=>fila(v4Esc(o.p.nom||'Piso')+(o.p.pisoEntero?' <span style="font-weight:400;font-size:10px;color:var(--ink3);">piso entero</span>':''),o.X,String(o.p.id))).join('')
     +(Ts.n?fila('<span style="color:var(--ink3);font-weight:400;">Sin piso (gastos generales)</span>',Ts,''):'')
     +fila('Total',T,'','v41-tot')+'</tbody></table></div>';
   const card=(o)=>{ const X=o.X; return '<div class="v41-card" onclick="v41Piso(\''+o.p.id+'\')"><div class="v41-cn"><span>'+v4Esc(o.p.nom||'Piso')+'</span><span style="color:'+(X.ebitda>=0?V41_EB:'var(--rd)')+';font-family:\'DM Mono\',monospace;">EBITDA '+v41F(X.ebitda)+'</span></div>'
     +'<div style="height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-bottom:8px;"><div style="height:100%;width:'+Math.max(2,Math.round(Math.abs(X.ebitda)/max*100))+'%;background:'+(X.ebitda>=0?V41_EB:'var(--rd)')+';"></div></div>'
     +'<div class="v41-kv"><div><span>Facturado</span><b style="color:var(--gn);">'+v41F(X.ing)+'</b></div><div><span>Gastos</span><b style="color:var(--rd);">'+v41F(-X.expl)+'</b></div><div><span>Margen</span><b>'+v41Pc(X.ebitda,X.ing)+'</b></div>'
-    +'<div><span>Intereses</span><b style="color:var(--rd);">'+(X.fin?v41F(-X.fin):'—')+'</b></div><div><span>Beneficio</span><b style="color:'+v41Col(X.ben)+';">'+v41F(X.ben)+'</b></div></div></div>'; };
+    +'<div><span>Intereses</span><b style="color:var(--rd);">'+(X.fin?v41F(-X.fin):'—')+'</b></div><div><span>Beneficio</span><b style="color:'+v41Col(X.ben)+';">'+v41F(X.ben)+'</b></div>'+kvC(X)+'</div></div>'; };
   const cards='<div class="v41-cards">'+filas.map(card).join('')
     +(Ts.n?'<div class="v41-card" style="cursor:default;"><div class="v41-cn"><span style="color:var(--ink3);">Sin piso (gastos generales)</span><span style="font-family:\'DM Mono\',monospace;color:var(--rd);">'+v41F(-Ts.expl-Ts.fin)+'</span></div></div>':'')
-    +'<div class="v41-card" style="cursor:default;"><div class="v41-cn"><span>Total</span><span style="color:'+(T.ebitda>=0?V41_EB:'var(--rd)')+';font-family:\'DM Mono\',monospace;">EBITDA '+v41F(T.ebitda)+'</span></div><div class="v41-kv"><div><span>Facturado</span><b style="color:var(--gn);">'+v41F(T.ing)+'</b></div><div><span>Gastos</span><b style="color:var(--rd);">'+v41F(-T.expl)+'</b></div><div><span>Margen</span><b>'+v41Pc(T.ebitda,T.ing)+'</b></div><div><span>Intereses</span><b style="color:var(--rd);">'+(T.fin?v41F(-T.fin):'—')+'</b></div><div><span>Beneficio</span><b style="color:'+v41Col(T.ben)+';">'+v41F(T.ben)+'</b></div></div></div></div>';
+    +'<div class="v41-card" style="cursor:default;"><div class="v41-cn"><span>Total</span><span style="color:'+(T.ebitda>=0?V41_EB:'var(--rd)')+';font-family:\'DM Mono\',monospace;">EBITDA '+v41F(T.ebitda)+'</span></div><div class="v41-kv"><div><span>Facturado</span><b style="color:var(--gn);">'+v41F(T.ing)+'</b></div><div><span>Gastos</span><b style="color:var(--rd);">'+v41F(-T.expl)+'</b></div><div><span>Margen</span><b>'+v41Pc(T.ebitda,T.ing)+'</b></div><div><span>Intereses</span><b style="color:var(--rd);">'+(T.fin?v41F(-T.fin):'—')+'</b></div><div><span>Beneficio</span><b style="color:'+v41Col(T.ben)+';">'+v41F(T.ben)+'</b></div>'+kvC(T)+'</div></div></div>';
   return tab+cards;
 }
 // Matriz concepto × piso (como una hoja de cálculo): mismas cuentas que la cascada del desglose
@@ -23759,7 +23764,7 @@ function v41Filas(T){ const R=[], r=(c,l,v,t)=>R.push({c,l,v,t});
   r('sec','Gastos de explotación'); r('d','Suministros · facturas',-(T.sumF||0)); r('d','Suministros · los pagan los inquilinos',v17R((T.sumR||0)+(T.sumP||0)+(T.sumS||0)),'Lo que les repartes de las facturas (cobrado o por cobrar) y los suministros cobrados sin su factura');
   const gs=V22_GRUPOS.slice(1).concat(Object.keys(T.grp||{}).filter(g=>!V22_GRUPOS.includes(g))); gs.forEach(g=>r('d',g,-((T.grp||{})[g]||0)));
   r('sub','= Gastos de explotación',-T.expl); r('eb','EBITDA',T.ebitda); r('mg','Margen EBITDA (sobre lo facturado)',null);
-  r('d','Intereses de la hipoteca',-(T.int||0)); r('d','Cuotas de hipoteca sin desglosar',-(T.cuo||0)); r('tot','= Beneficio (antes del IRPF)',T.ben);
+  r('d','Intereses de la hipoteca',-(T.int||0)); r('d','Cuotas de hipoteca sin desglosar',-(T.cuo||0)); r('tot','= Beneficio (antes del IRPF)',T.ben); r('d','🏠 De ahí, deuda pagada (patrimonio)',T.cap||0,'Capital de la hipoteca que devuelves. Ya está dentro del beneficio: no se resta ni se suma otra vez');
   return R; }
 function v41Matriz(C,filas,T,Ts){
   const cols=filas.map(o=>({nom:o.p.nom||'Piso', X:o.X, pid:String(o.p.id)})); if(Ts.n) cols.push({nom:'Sin piso', X:Ts}); cols.push({nom:'Total', X:T, tot:true});
@@ -24207,7 +24212,7 @@ v31Movs=function(ini,fin,P){
     if(!partes) return;
     const por=new Map();
     partes.forEach(pt=>{ const o=de.get(pt.src+'|'+pt.id); if(!o) return; const tot=[...o.values()].reduce((s,v)=>s+v,0); if(!(tot>0)) return;
-      const k=pt.src==='pago'?mesDe.get(pt.id)||'':''; if(!okK(k,f.fecha)) return;
+      const k=pt.src==='pago'?mesDe.get(pt.id)||'':pt.src==='gasto'?v54MesId(pt.id):''; if(!okK(k,f.fecha)) return;
       o.forEach((v,O)=>{ if(!O||O===A) return; const y=por.get(O+'|'+k)||por.set(O+'|'+k,{O,k,imp:0,ps:[]}).get(O+'|'+k); y.imp+=pt.imp*v/tot; y.ps.push(pt); }); });
     por.forEach(y=>{ const O=y.O, k=y.k||f.fecha.slice(0,7), x=v31R(Math.abs(y.imp)), p0=y.ps[0], conc=/ \(conciliado con .*\)$/.exec(p0.txt||''); if(x<0.01) return;
       const txt=y.ps.length>1?v50TxtIds(y.ps.map(p=>p.id))+(conc?conc[0]:''):p0.txt;
@@ -24353,7 +24358,7 @@ function v43Cuadre(O,P){
   // Reparte un importe de caja entre las líneas del Dashboard que representa (por su peso), y clasifica cada parte
   const porLineas=(ls,imp,f,c,txt,pid)=>{ ls=ls.filter(l=>V43_SG[l.t]!==undefined||['cap','inv','sumE','supC','supP'].includes(l.t)); const tot=ls.reduce((s,l)=>s+Math.abs(+l.imp||0),0); if(!ls.length||!(tot>0)) return false;
     let acc=0; ls.forEach((l,i)=>{ const v=i===ls.length-1?v43R(imp-acc):v43R(imp*Math.abs(+l.imp||0)/tot); acc=v43R(acc+v); const own=String(l.own||''), enP=P.en(l.k), t=l.t, mes=v17MesTxt(l.k,true), tx=txt||l.txt;
-      if(own&&own!==O&&l.src==='pago'){ const mk=mesPg.get(String(l.id)); if(mk&&!P.en(mk)){ push('renOtro',v,tx,f,c,false,'de '+nombreC(own)+' · cuenta en '+v17MesTxt(mk,true),pid); return; } }
+      if(own&&own!==O&&(l.src==='pago'||l.cu54)){ const mk=l.cu54||mesPg.get(String(l.id)); if(mk&&!P.en(mk)){ push('renOtro',v,tx,f,c,false,'de '+nombreC(own)+' · cuenta en '+v17MesTxt(mk,true),pid); return; } }
       if(own&&own!==O){ push(v>0||l.src==='pago'?'rec':'gasO',v,tx,f,c,true,'de '+nombreC(own),pid); consumir(l,Math.abs(v)); return; }
       if(t==='cap'){ push('cap',v,tx,f,c,false); return; } if(t==='inv'){ push('inv',v,tx,f,c,false); return; } if(t==='sumE'){ push('otrS',v,tx,f,c,false,'factura del piso entero que pagan los arrendatarios'); return; }
       if(t==='supC'||t==='supP'){ push('devol',v,tx,f,c,false,'suplido',pid); return; }
@@ -24408,6 +24413,7 @@ function v43Cuadre(O,P){
     if(pg&&pg.medio==='fianza') por='pagado con su fianza, que ya estaba en la cuenta';
     else if(l.t==='sumP'||l.t==='itpP') por='por cobrar a los inquilinos (resta de tus gastos aunque aún no lo has cobrado)';
     else if(mv&&(mv.m.fecha<ini||mv.m.fecha>fin||String(mv.c.titularId||'')!==O)) por='unido a la entrada del '+v4F2(mv.m.fecha)+' en '+mv.c.nom+(mv.m.concepto?' «'+mv.m.concepto+'»':'');
+    else if(l.cu54&&l.f>v4Hoy()) por='el banco la cobra el '+v4F2(l.f)+': la cuenta aún no la resta';
     else if(l.f&&(l.f<ini||l.f>fin)) por=(sg>0?'cobrado':'pagado')+' el '+v4F2(l.f)+', fuera de estas fechas';
     else por=(sg>0?'cobrado':'pagado')+' sin cuenta o en una cuenta sin saldo';
     fuera.push({imp:v, txt:l.txt, por}); });
@@ -26153,6 +26159,157 @@ function v53Recuperar(){ if(_v53On) return []; const hechos=[]; _v53On++;
   if(hechos.length){ v37Reset(); try{ _v22Cache=null; }catch(e){} _v53Hechos=(_v53Hechos||[]).concat(hechos); setTimeout(v53Avisa,900); }
   return hechos; }
 v49Norm=(function(prev){ return function(){ let c=prev.apply(this,arguments); if(!_v53On&&v53Recuperar().length) c=true; return c; }; })(v49Norm);
+
+
+// ══════════════════════════════════════════════════════════════
+// v4.54 · La cuota de la hipoteca cuenta en SU mes, la cobre el banco cuando la cobre
+// ──────────────────────────────────────────────────────────────
+// · Dashboard, desglose, EBITDA, gráfica, beneficio total, cuadre, histórico y Finanzas personales usan el «Mes de la cuota» de
+//   Hipotecas. Antes usaban la fecha del cargo: la de noviembre de un banco que cobra el día 1 salía en diciembre.
+// · El saldo de la cuenta no cambia: baja el día en que el banco la cobra.
+// · Se puede registrar antes del cargo: ya cuenta en su mes, y la cuenta baja cuando llegue el día.
+// · Al ver un mes sin alguna cuota, el Dashboard dice cuáles faltan, con lo que restarán y el botón para registrarlas.
+// · Renta: los gastos se imputan al año en que son exigibles, se paguen cuando se paguen (art. 14.1.a LIRPF y manual de la AEAT).
+//   Fiscal sigue usando el mes de la cuota; si el cargo cae en otro año, la ventana deja decir que el recibo vence en ese año.
+// ══════════════════════════════════════════════════════════════
+// Mes de la cuota de un gasto creado desde Hipotecas ('' si no viene de una cuota)
+function v54MesG(g){ const m=g&&g.notas?/\[cuota:[^\]]*:(\d{4}-\d{2})\]/.exec(g.notas):null; return m?m[1]:''; }
+function v54MesId(id){ const g=(D.gastos||[]).find(x=>x&&String(x.id)===String(id)); return v54MesG(g); }
+// Día que decide el año en la Renta: el del vencimiento elegido o el mes de la cuota
+function v54FisF(g){ const m=v54MesG(g); return (g&&g.fis54)||(m?m+'-01':'')||(g&&g.fecha)||''; }
+function v54Cola(g,f){ const m=v54MesG(g); return m&&m!==String(f||'').slice(0,7)?' · cuota de '+v17MesTxt(m,true):''; }
+
+// ── Cuotas que faltan ──
+// Una hipoteca espera cuota desde el mes siguiente a la firma (o desde la primera cuota registrada) mientras le quede capital
+function v54Desde(h){ const cs=(h.cuotas||[]).map(c=>String(c.mes||'').slice(0,7)).filter(m=>/^\d{4}-\d{2}$/.test(m)).sort(), p=(D.props||[]).find(x=>x.id==h.propId), ini=h.firma||(p&&p.fcompra)||'';
+  if(+h.cuota>0&&/^\d{4}-\d{2}/.test(ini)) return v17SigMes(ini.slice(0,7)); return cs[0]||''; }
+// Vale la cuota de la ficha o el gasto con su marca (o, sin marca o de una hipoteca ya borrada, uno de hipoteca de ese piso)
+function v54Tiene(h,k){ if((h.cuotas||[]).some(c=>String(c.mes||'').slice(0,7)===k)) return true; return (D.gastos||[]).some(g=>{ if(!g||g.cat!=='Hipoteca'||(v54MesG(g)||String(g.fecha||'').slice(0,7))!==k) return false; const m=/\[cuota:([^:\]]+):/.exec(g.notas||''), x=m&&(D.hipotecas||[]).some(q=>String(q.id)===m[1]); return x?m[1]===String(h.id):g.propId==h.propId; }); }
+function v54Espera(h,k){ if(!(parseFloat(h.pend)>0)) return false; const d=v54Desde(h); if(!d||k<d) return false; if(/^\d{4}-\d{2}/.test(h.fin||'')&&k>h.fin.slice(0,7)) return false; return !v54Tiene(h,k); }
+v17CuotasFaltan=function(y){ const kH=v4Hoy().slice(0,7), out=[]; (D.hipotecas||[]).forEach(h=>{ let k=v54Desde(h); if(!k) return; if(k<y+'-01') k=y+'-01'; const p=(D.props||[]).find(x=>x.id==h.propId);
+    for(let n=0;k<kH&&k.slice(0,4)===String(y)&&n<24;n++,k=v17SigMes(k)) if(v54Espera(h,k)) out.push({hipId:h.id, propId:h.propId, nom:p?p.nom:'', mes:k}); }); return out; };
+// Lo que será, con el último tipo calculado y el importe de la última cuota completa
+function v54Est(h){ const cs=[...(h.cuotas||[])].sort((a,b)=>String(b.mes||'').localeCompare(String(a.mes||''))), ui=cs.find(c=>+c.int>0), u=cs.find(c=>+c.cap>0&&+c.int>0); let t=0; try{ t=(ui&&v5TipoDeCuota(h,ui))||tipoResultante(h)||0; }catch(e){} const imp=+h.cuota>0?+h.cuota:u?+u.imp:0, int=v5R2((parseFloat(h.pend)||0)*t/1200); return {imp:v5R2(imp), int}; }
+function v54Faltan(k,F){ return (D.hipotecas||[]).filter(h=>v54Espera(h,k)&&(!F||((!F.pid||String(h.propId)===F.pid)&&(!F.own||v23OwnHip(h,v17FinMes(k))===F.own)))).map(h=>Object.assign({h},v54Est(h))); }
+function v54Tira(P){ if(!P||!P.men||P.fut||P.k>P.kH) return ''; const F=v23Fil(), out=[], ant=v17MesMenos(P.kH,1), nomB={}; (D.hipotecas||[]).forEach(h=>{ nomB[h.banco||'']=(nomB[h.banco||'']||0)+1; });
+  const fila=(k,otro)=>{ const L=v54Faltan(k,F); if(!L.length) return; const n=L.length, si=v5R2(L.reduce((s,x)=>s+x.int,0)), sc=v5R2(L.reduce((s,x)=>s+Math.max(0,x.imp-x.int),0)), mes=v4MesNom(k), rojo=k<P.kH;
+    const bt=L.map(x=>{ const p=(D.props||[]).find(q=>q.id==x.h.propId), pn=(p&&p.nom)||'', b=x.h.banco||'Hipoteca'; return '<button type="button" class="btn btn-secondary btn-sm v54-reg" title="'+v4Esc('Registrar la cuota de '+mes+' · '+b+' · '+pn)+'" style="max-width:100%;white-space:normal;text-align:left;" onclick="v54Nueva(\''+x.h.id+'\',\''+k+'\')">🧾 '+v4Esc(b)+(nomB[x.h.banco||'']>1&&pn?' · '+v4Esc(pn.length>22?pn.slice(0,21).trim()+'…':pn):'')+(x.imp>0?' · '+v4E2(x.imp)+'&nbsp;€':'')+'</button>'; }).join('');
+    out.push('<div class="v54-falta" data-k="'+k+'" style="grid-column:1/-1;padding:10px 14px;border-radius:var(--r2);font-size:12.5px;line-height:1.5;border:1px solid rgba(217,119,6,.35);background:rgba(217,119,6,.07);">🏦 <strong>'+(rojo?'Falta'+(n===1?'':'n')+' por registrar '+(n===1?'la cuota':n+' cuotas')+' de hipoteca de '+v4Esc(mes):v4Esc(mes.replace(/^./,c=>c.toUpperCase()))+' aún no resta '+(n===1?'su cuota':'sus '+n+' cuotas')+' de hipoteca')+'.</strong> '
+      +(otro?'':'<span style="color:var(--ink2);">'+(si>0?'El beneficio bajará unos '+v4E2(si)+'&nbsp;€ (los intereses). ':'')+'Regístrala'+(n===1?'':'s')+' con mes de '+v4Esc(mes)+' y contará'+(n===1?'':'n')+' aquí, aunque el banco '+(n===1?'la':'las')+' cobre en '+v4Esc(v4MesNom(v17SigMes(k)))+'.'+(sc>0.5?' El capital, unos '+v4E2(sc)+'&nbsp;€, no resta: baja la deuda.':'')+'</span>')
+      +'<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">'+bt+(otro?'<button type="button" class="btn btn-ghost btn-sm" onclick="v21SetPer(\'mensual\',\''+k+'\')">Ver '+v4Esc(mes)+' ›</button>':'')+'</div></div>'); };
+  if(P.actual) fila(ant,true); fila(P.k,false); return out.length?'<div id="v54-tira" style="grid-column:1/-1;display:grid;gap:8px;">'+out.join('')+'</div>':''; }
+v21Ctrl=(function(prev){ return function(P){ const h=prev.apply(this,arguments); try{ return h+v54Tira(P); }catch(e){ console.warn('v54 tira',e); return h; } }; })(v21Ctrl);
+
+// ── Ventana de la cuota ──
+function v54Nueva(hipId,mes){ newCuota(hipId); const e=$i('cu-mes'); if(e&&mes&&e.value!==mes){ e.value=mes; cuCalc(); } }
+newCuota=(function(prev){ return function(hipId){ const r=prev.apply(this,arguments); try{ const h=(D.hipotecas||[]).find(x=>x.id==hipId), u=h&&v5UltimaCuota(h); if(!h) return r; const mes=gi('cu-mes'), f=$i('cu-fecha');
+    // Sin cuota en la ficha: la de la última cuota completa
+    if(!(+h.cuota>0)&&u&&+u.cap>0&&+u.imp>0){ $i('cu-imp').value=(+u.imp).toFixed(2); $i('cu-cap').value=Math.max(0,v5R2(+u.imp-gn('cu-int'))).toFixed(2); }
+    // Si el banco cobró la anterior al mes siguiente, esta también
+    if(parseInt(h.dia)>=1&&u&&u.fecha&&/^\d{4}-\d{2}$/.test(u.mes||'')&&u.fecha.slice(0,7)===v17SigMes(u.mes)&&f&&f.value.slice(0,7)===mes){ const s=v17SigMes(mes); f.value=s+'-'+String(Math.min(parseInt(h.dia),v4DiasMes(s))).padStart(2,'0'); }
+    v54PonFis(''); cuCalc(); }catch(e){ console.warn('v54 cuota',e); } return r; }; })(newCuota);
+editCuota=(function(prev){ return function(hipId,cuId){ v54PonFis(''); const r=prev.apply(this,arguments); try{ const h=(D.hipotecas||[]).find(x=>x.id==hipId), cu=h&&(h.cuotas||[]).find(x=>x.id==cuId); v54PonFis((cu&&cu.fis54)||''); cuCalc(); }catch(e){} return r; }; })(editCuota);
+let _v54Fis='', _v54Sav;
+function v54PonFis(v){ _v54Fis=v||''; }
+function v54Info(){ const ref=$i('v36-cu-info')||($i('cu-fecha')&&$i('cu-fecha').closest('.fgrp')); if(!ref) return; let b=$i('v54-cu-info'); if(!b){ b=document.createElement('div'); b.id='v54-cu-info'; b.className='fgrp fgf'; b.style.cssText='font-size:12px;line-height:1.5;padding:9px 11px;border-radius:var(--r2);background:rgba(37,99,235,.07);border:1px solid rgba(37,99,235,.3);'; ref.parentNode.insertBefore(b,ref.nextSibling); }
+  const mes=gi('cu-mes'), f=gi('cu-fecha'), ok=/^\d{4}-\d{2}$/.test(mes)&&/^\d{4}-\d{2}-\d{2}$/.test(f), fk=f.slice(0,7); if(!ok||mes===fk){ b.style.display='none'; b.innerHTML=''; return; } b.style.display='';
+  const lejos=fk!==v17SigMes(mes)&&fk!==v17MesMenos(mes,1), ym=mes.slice(0,4), yf=f.slice(0,4);
+  b.innerHTML='<div>📅 Cuenta en <strong>'+v4Esc(v17MesTxt(mes,true))+'</strong> en el Dashboard y en los resultados. De la cuenta sale el día del cargo, '+v4F2(f)+'.</div>'+(lejos?'<div style="color:var(--rd);margin-top:4px;">⚠️ Entre el mes de la cuota y el cobro hay más de un mes: revisa las dos fechas.</div>':'')
+    +(ym!==yf?'<div style="margin-top:6px;"><label for="v54-fis" style="display:block;text-transform:none;letter-spacing:0;font-family:inherit;font-size:12px;font-weight:600;color:var(--ink);margin-bottom:4px;">🧾 Renta: ¿qué vencimiento pone el recibo?</label><select id="v54-fis" onchange="v54PonFis(this.value)" style="width:100%;font-family:inherit;"><option value="">'+ym+' · vence en '+v4Esc(v4MesNom(mes))+'</option><option value="'+yf+'"'+(_v54Fis===yf?' selected':'')+'>'+yf+' · vence en '+v4Esc(v4MesNom(fk))+'</option></select><div style="margin-top:4px;color:var(--ink2);">Los intereses se deducen en el año en que vence la cuota, aunque el banco la cargue después (art. 14.1.a LIRPF).</div></div>':''); }
+cuCalc=(function(prev){ return function(){ const r=prev.apply(this,arguments); try{ v54Info(); }catch(e){ console.warn('v54 info',e); } return r; }; })(cuCalc);
+saveCuota=(function(prev){ return function(){ const m=gi('cu-mes'), f=gi('cu-fecha'), otro=/^\d{4}/.test(m)&&/^\d{4}/.test(f)&&m.slice(0,4)!==f.slice(0,4); _v54Sav=otro&&_v54Fis===f.slice(0,4)?_v54Fis:''; let r; try{ r=prev.apply(this,arguments); } finally{ _v54Sav=undefined; }
+  try{ const w=$i('m-cuota'), on=document.querySelector('.sec.on'); if(w&&!w.classList.contains('open')&&on&&on.id==='sec-dash'){ _v22Cache=null; RENDERS.dash(); } }catch(e){} return r; }; })(saveCuota);
+registrarGastosCuota=(function(prev){ return function(h,cu,mes){ if(cu&&_v54Sav!==undefined){ if(_v54Sav) cu.fis54=_v54Sav; else delete cu.fis54; } const r=prev.apply(this,arguments);
+  if(cu&&cu.fis54&&String(cu.fecha||'').slice(0,4)===cu.fis54){ const tag='[cuota:'+h.id+':'+mes+']', d=cu.fecha.slice(0,7)+'-01'; (D.gastos||[]).forEach(g=>{ if((g.notas||'').includes(tag)) g.fis54=d; }); } return r; }; })(registrarGastosCuota);
+
+
+// ══════════════════════════════════════════════════════════════
+// v4.55 · Devolver capital de la hipoteca no es un gasto: es patrimonio, y está dentro del beneficio
+// ──────────────────────────────────────────────────────────────
+// · BENEFICIO = EBITDA − intereses. El capital no se resta (la deuda baja lo mismo que sale de la cuenta) y tampoco se suma aparte:
+//   ya está dentro. Sumarlo otra vez lo contaría dos veces. La casilla dice cuánto ha bajado la deuda y cuánto queda en dinero.
+// · Lo restaban: Histórico, Informes (que además contaban las fianzas como ingreso y no contaban las facturas), el ROCE y el
+//   previsto. Ahora van con las mismas líneas que el Dashboard.
+// · ROCE = beneficio anual ÷ dinero propio. Al lado, «en dinero»: lo mismo restando las cuotas enteras (el criterio anterior).
+// · Previsto: usa la cuota de la ficha o, si no está puesta, la última cuota completa registrada, separando intereses y capital.
+// ══════════════════════════════════════════════════════════════
+function v55R(x){ return Math.round((+x||0)*100)/100; }
+function v55Est(h){ const e=v54Est(h), int=v55R(e.int), cuo=v55R(e.imp); return cuo>0?{cuo, int:Math.min(int,cuo)}:{cuo:int, int}; }
+function v55Cuota(h){ return v55Est(h).cuo; }
+function v55EsCap(g){ try{ return !!g&&g.cat==='Hipoteca'&&v22Clase(g,'gasto').t==='cap'; }catch(e){ return false; } }
+
+// ── Previsto con los contratos de hoy ──
+// Sin hipoteca en Hipotecas pero con «cuota» en la ficha del piso: no se sabe cuánto es interés, así que cuenta entera como gasto
+function v55Hip(p,own){ const hoy=v4Hoy(), hs=(D.hipotecas||[]).filter(h=>h.propId==p.id); if(!hs.length){ const c=!own||String(p.ownerId)===own?(parseFloat(p.hipo)||0):0; return {cuo:c,int:c}; }
+  return hs.filter(h=>v26HipViva(h)&&(!own||v23OwnHip(h,hoy)===own)).map(v55Est).reduce((s,x)=>({cuo:v55R(s.cuo+x.cuo),int:v55R(s.int+x.int)}),{cuo:0,int:0}); }
+v4CuotaMesPiso=function(p){ return v55Hip(p,'').cuo; };
+function v55Prev(ing,gas,H){ const eb=v55R(ing-gas), ben=v55R(eb-H.int); return {ebitda:eb, int:H.int, cuo:H.cuo, cap:v55R(H.cuo-H.int), mes:ben, caja:v55R(eb-H.cuo)}; }
+v4EbitdaPiso=function(p,hoy){ hoy=hoy||v4Hoy(); const ing=v4IngresosMesPiso(p,hoy), g=v4GastosMesPiso(p,hoy), r=v55Prev(ing.total,g.mes,v55Hip(p,'')); return Object.assign(r,{ing, gastos:g, cuota:r.cuo, anual:v55R(r.mes*12)}); };
+v26Flujo=function(p,own){ if(!own){ const e=v4EbitdaPiso(p); return {mes:e.mes, ing:e.ing.total, gas:e.gastos.mes, cuo:e.cuo, int:e.int, cap:e.cap, ebitda:e.ebitda, caja:e.caja}; }
+  const ing=v22Dis(p.id,v4Hoy())===own?v4IngresosMesPiso(p).total:0, gas=v26GastosMesDe(p,own,v4Hoy()); return Object.assign({ing,gas},v55Prev(ing,gas,v55Hip(p,own))); };
+v26Totales=(function(prev){ return function(){ const T=prev.apply(this,arguments); const s=k=>v55R(T.det.reduce((a,d)=>a+(+d.fl[k]||0),0)); T.intMes=s('int'); T.cajaMes=s('caja'); T.ebMes=s('ebitda'); T.roceCaja=T.dinero>0?T.cajaMes*12/T.dinero*100:null; return T; }; })(v26Totales);
+function v55Extra(){ try{ const T=v26Totales({own:'',pid:''}); return {intMes:T.intMes, cajaMes:T.cajaMes, roceCaja:T.roceCaja}; }catch(e){ console.warn('v55 previsto',e); return {}; } }
+function v55TxtPrev(o){ return 'Beneficio previsto al mes con los contratos de hoy: '+eur(o.ingMes)+' de ingresos − '+eur(o.gasMes)+' de gastos (media del último año)'+(o.intMes?' − '+eur(o.intMes)+' de intereses':'')+'.'+(o.cuoMes>(o.intMes||0)+0.5?' Con las cuotas enteras quedan '+eur(o.cajaMes)+' en dinero: los '+eur(o.cuoMes-(o.intMes||0))+' de capital bajan la deuda.':''); }
+
+// ── ROCE ──
+v35RoceCaja=function(o,P,T,sub,wn,flujoTxt,tFlujo){
+  let R=null; try{ R=v35Roce(P,T); }catch(e){ console.warn('v35Roce',e); } const pc=v=>v.toFixed(1).replace('-','−')+'%';
+  const prev=o.roce!==null&&o.roce!==undefined&&isFinite(o.roce), st={bg:'background:linear-gradient(135deg,var(--acc),#7c3aed);',lc:'rgba(255,255,255,.75)',vc:'#fff',click:'v22VerDesglose()'}, col='color:rgba(255,255,255,.85);'+wn, col2='color:rgba(255,255,255,.72);font-size:10px;margin-top:3px;'+wn;
+  const hayC=prev&&o.roceCaja!==null&&o.roceCaja!==undefined&&Math.abs(o.roceCaja-o.roce)>=0.05, prevTxt=prev?sub('previsto '+pc(o.roce)+' ('+eur(o.ebitdaMes)+'/mes de beneficio con los contratos de hoy)'+(hayC?' · en dinero '+pc(o.roceCaja):''),col2):'';
+  const def='ROCE del periodo = beneficio del periodo ÷ nº de meses × 12 ÷ dinero propio invertido. El beneficio es el de la casilla de abajo: cobrado − gastos − intereses. El capital de la hipoteca no se resta, porque baja la deuda y sube tu patrimonio. «En dinero» resta las cuotas enteras (intereses y capital): es lo que queda en las cuentas antes de inversiones en los pisos. '+tFlujo;
+  if(R&&isFinite(R.roce)){ const nm=R.n+' mes'+(R.n===1?'':'es'), que=P.men?v35Sig(R.flujo)+' en '+v17MesTxt(P.k,true)+(P.actual?' (hasta hoy)':'')
+      :P.todo?v35Sig(R.media)+'/mes de media desde '+v17MesTxt(R.desde,true)+' ('+nm+')':v35Sig(R.media)+'/mes de media en '+P.y+' ('+nm+(R.desde>P.y+'-01'?', desde '+v17MesTxt(R.desde,true):'')+')';
+    const cj=Math.abs(R.roceCaja-R.roce)>=0.05?sub('en dinero, tras las cuotas enteras: '+pc(R.roceCaja),col):'';
+    return v17Caja('ROCE cartera',R.roce.toFixed(1)+'%',sub(que+' · al año',col)+cj+prevTxt,Object.assign({title:def+' Dinero propio medio en esos meses: '+eur(R.cap)+'.'},st)); }
+  if(R&&R.sinDatos) return v17Caja('ROCE cartera','—',sub('sin datos '+(P.men?'en '+v17MesTxt(P.k,true):P.cuando),col)+prevTxt,Object.assign({title:def},st));
+  if(prev) return v17Caja('ROCE cartera',o.roce.toFixed(1)+'%',sub(flujoTxt,'color:rgba(255,255,255,.8);'+wn)+(hayC?sub('en dinero, tras las cuotas enteras: '+pc(o.roceCaja),col):''),{bg:st.bg,lc:st.lc,vc:st.vc,title:'ROCE = beneficio previsto × 12 ÷ dinero propio invertido. '+tFlujo});
+  return v17Caja('Beneficio previsto',eur(o.ebitdaMes)+'<span class="cb-u">/mes</span>',sub('con los contratos de hoy',wn),{vc:o.ebitdaMes>=0?'var(--gn)':'var(--rd)',title:tFlujo}); };
+v4HtmlDetalleRoce=function(props){ const hoy=v4Hoy(); return '<details style="margin-top:12px;"><summary style="cursor:pointer;font-size:12px;color:var(--ink2);">🧮 Cómo se calculan el beneficio previsto al mes y el ROCE de cada piso</summary>'
+   +'<div style="font-size:11px;color:var(--ink3);line-height:1.6;margin:6px 0;"><strong>EBITDA previsto</strong> = ingresos del mes (rentas de los contratos en vigor hoy + media de los suministros cobrados a los inquilinos) − gastos (media mensual del último año, o desde la compra: comunidad, IBI, seguro, suministros, reparaciones, gestoría…). <strong>Beneficio previsto</strong> = EBITDA − intereses de la próxima cuota. <strong>ROCE</strong> = beneficio × 12 ÷ dinero propio. El capital que devuelves no se resta: baja la deuda. <strong>En dinero</strong> = EBITDA − cuota entera. <strong>Dinero propio</strong> = precio + gastos de compra y del préstamo + mejoras, muebles y electrodomésticos + reparaciones antes del primer alquiler + usufructo − préstamos concedidos.</div>'
+   +props.map(p=>{ const e=v4EbitdaPiso(p,hoy), k=v4CapitalPropio(p), ro=k.total>0?e.anual/k.total*100:null, rc=k.total>0?e.caja*12/k.total*100:null, w=e.gastos.ventana;
+      return '<div style="background:var(--bg);border-radius:var(--r2);padding:8px 10px;margin:6px 0;font-size:11.5px;line-height:1.6;"><strong>'+v4Esc(p.nom)+'</strong><br>'
+       +'Ingresos '+v4E2(e.ing.total)+' € (rentas '+v4E2(e.ing.renta)+' € + suministros cobrados '+v4E2(e.ing.suministros)+' €) − gastos '+v4E2(e.gastos.mes)+' € ('+v4E2(e.gastos.total)+' € en '+(Math.round(w.meses*10)/10).toLocaleString('es-ES')+' meses desde el '+v4F2(w.ini)+(e.gastos.det.length?': '+e.gastos.det.slice(0,4).map(d=>v4Esc(d.con)+' '+v4E2(d.parte)+' €').join(', ')+(e.gastos.det.length>4?'…':''):'')+') = EBITDA '+v4E2(e.ebitda)+' €'
+       +(e.int?' − intereses '+v4E2(e.int)+' €':'')+' = <strong>beneficio '+v4E2(e.mes)+' €/mes</strong>'+(e.cap>0.004?' · 🏠 '+v4E2(e.cap)+' € bajan la deuda · en dinero '+v4E2(e.caja)+' €':'')+'<br>'
+       +'Dinero propio: precio '+v4E2(k.precio)+' € + gastos e inversiones '+v4E2(k.capex)+' € − préstamos '+v4E2(k.prestamo)+' € = <strong>'+v4E2(k.total)+' €</strong> · ROCE <strong>'+v4Pct(ro)+'</strong>'+(e.cap>0.004?' (en dinero, '+v4Pct(rc)+')':'')+'</div>'; }).join('')+'</details>'; };
+
+// ── Casilla «Beneficio»: qué parte ha bajado la deuda y qué parte queda en dinero ──
+function v55Cap(T,sub,wn){ if(!(T.cap>0.004)) return ''; const q=v17R(T.ben-T.cap), inv=T.inv>0.004?' (antes de '+eur(T.inv)+' invertidos en los pisos)':'';
+  return sub(q>=0?'🏠 '+eur(T.cap)+' han bajado la deuda (patrimonio) y '+eur(q)+' quedan en dinero'+inv:'🏠 incluye '+eur(T.cap)+' que han bajado la deuda (patrimonio); en dinero, tras las cuotas enteras, '+eur(q)+inv,wn+'color:var(--ink2);margin-top:3px;'); }
+
+// ── Totales de todo el histórico (o de un mes) con las líneas del Dashboard ──
+function v55Tot(f){ const L=v22Lineas(), X=(L||[]).filter(l=>!f||f(l)), T=v22Tot(X); T.pen=v17R(X.reduce((s,l)=>s+(l.t==='pen'&&!l.fut?l.imp:0),0)); return T; }
+function v55GasPiso(pid){ return v55Tot(l=>l.pid===String(pid)).gas; }
+function v55Kpi(c,l,v,s){ return '<div class="kpi" style="--kc:'+c+';"><div class="kpi-accent"></div><div class="kpi-label">'+l+'</div><div class="kpi-value">'+v+'</div>'+(s?'<div class="kpi-sub" style="white-space:normal;line-height:1.35;">'+s+'</div>':'')+'</div>'; }
+const V55_ET={exp:'Explotación',sumF:'Suministros (factura)',sumE:'Lo pagan los inquilinos',int:'Intereses',cuo:'Cuota sin desglosar',cap:'🏠 Patrimonio, no gasto',inv:'🔧 Inversión, no gasto',itpF:'ITP del inquilino'};
+rHist=(function(prev){ return function(){ const r=prev.apply(this,arguments); try{ const mes=gi('hm'), pf=gi('hpf'), div=$i('hist-c'); if(!mes||!div) return r; const enM=l=>l.k===mes&&(!pf||l.pid===String(pf)), T=v55Tot(enM), g4=div.querySelector('.g4');
+    if(g4) g4.innerHTML=v55Kpi('var(--gn)','Ingresos cobrados',eur(T.ing),'sin fianzas ni suministros')+v55Kpi('var(--ye)','Pendiente',eur(T.pen))+v55Kpi('var(--rd)','Gastos',eur(T.gas),'explotación '+eur(T.expl)+(T.fin?' · intereses '+eur(T.fin):''))+v55Kpi(T.ben>=0?'var(--gn)':'var(--rd)','Beneficio',eur(T.ben),T.cap>0.004?'🏠 '+eur(T.cap)+' han bajado la deuda: no restan':'antes del IRPF');
+    const card=[...div.children].filter(e=>e.classList.contains('card')).pop(); if(!card) return r; const ls=v22Lineas().filter(l=>enM(l)&&V55_ET[l.t]).sort((a,b)=>(a.f||'').localeCompare(b.f||'')), inq=v17R((T.sumR||0)+(T.sumP||0)+(T.sumS||0));
+    const ded=l=>{ if(l.src==='gasto'){ const g=(D.gastos||[]).find(x=>String(x.id)===String(l.id)); return !!g&&g.ded==='si'; } const x=(D.compras||[]).find(q=>String(q.id)===String(l.id)); return !!x&&['corriente','reparacion'].includes(fiscalKey(x.ded)); };
+    card.innerHTML='<div class="card-title">📉 Gastos del mes: '+eur(T.gas)+'</div>'+(ls.length?'<div class="tbl-wrap"><table><thead><tr><th>Fecha</th><th>Descripción</th><th>Cuenta como</th><th>Piso</th><th>Importe</th><th>Deducible</th></tr></thead><tbody>'+ls.map(l=>{ const p=(D.props||[]).find(q=>String(q.id)===l.pid), no=['cap','inv','sumE','itpF'].includes(l.t); return '<tr><td style="font-size:11px;white-space:nowrap;">'+(l.f?fD(l.f):'–')+'</td><td style="font-size:12px;">'+v4Esc(l.txt)+'</td><td style="font-size:11.5px;">'+V55_ET[l.t]+'</td><td style="font-size:11px;color:var(--ink3);">'+(p?v4Esc(p.nom):'–')+'</td><td class="mono" style="color:'+(no?'var(--ink2)':'var(--rd)')+';">'+eur(l.imp)+'</td><td>'+(ded(l)?'<span class="badge badge-g">✅</span>':'<span class="badge badge-r">❌</span>')+'</td></tr>'; }).join('')+'</tbody></table></div>'
+      +'<div style="font-size:11px;color:var(--ink3);line-height:1.55;margin-top:8px;">Son las mismas cuentas que el Dashboard.'+(inq>0.004?' De las facturas de suministros, los inquilinos pagan '+eur(inq)+': solo es gasto el resto.':'')+(T.cap>0.004?' El capital de la hipoteca ('+eur(T.cap)+') no es gasto: la deuda baja lo mismo.':'')+(T.inv>0.004?' Lo invertido en los pisos ('+eur(T.inv)+') tampoco.':'')+'</div>':'<div class="empty" style="padding:20px;"><p>Sin gastos</p></div>');
+  }catch(e){ console.warn('v55 histórico',e); } return r; }; })(rHist);
+rInfs=(function(prev){ return function(){ const r=prev.apply(this,arguments); try{ const T=v55Tot(), k=$i('inf-kpis'), c0=k&&k.querySelector('.card'); if(!c0) return r; const fila=(l,v,c,b)=>'<div class="fiscal-row"><span class="fiscal-label"'+(b?' style="font-weight:700;color:var(--ink);"':'')+'>'+l+'</span><span class="fiscal-val" style="color:'+c+';'+(b?'font-weight:700;':'')+'">'+v+'</span></div>', cp=v=>v>=0?'var(--gn)':'var(--rd)';
+    const quedan=[...c0.querySelectorAll('.fiscal-row')].filter(e=>/Ocupación|Base de datos/.test(e.textContent)).map(e=>e.outerHTML).join('');
+    c0.innerHTML='<div class="card-title">📈 Rendimiento global</div>'+fila('Ingresos cobrados (sin fianzas)',eur(T.ing),'var(--gn)')+fila('Gastos de explotación','−'+eur(T.expl),'var(--rd)')+fila('EBITDA',eur(T.ebitda),cp(T.ebitda))+fila('Intereses de hipoteca','−'+eur(T.fin),'var(--rd)')+fila('Beneficio (antes del IRPF)',eur(T.ben),cp(T.ben),true)
+      +(T.cap>0.004?fila('🏠 Deuda pagada (patrimonio, dentro del beneficio)',eur(T.cap),'var(--ink2)'):'')+(T.inv>0.004?fila('🔧 Invertido en los pisos (no es gasto)',eur(T.inv),'var(--ink2)'):'')+fila('Cobros pendientes',eur(T.pen),'var(--ye)')+quedan;
+    const bar=(n,v,tot,c)=>{ const pc=tot>0&&v>0?Math.round(v/tot*100):0; return '<div style="margin-bottom:12px;"><div style="display:flex;justify-content:space-between;gap:10px;margin-bottom:4px;font-size:12px;"><span style="min-width:0;">'+n+'</span><span class="mono" style="color:'+c+';white-space:nowrap;">'+eur(v)+(pc?' · '+pc+' %':'')+'</span></div><div class="pbar"><div class="pbar-fill" style="width:'+pc+'%;background:'+c+';"></div></div></div>'; };
+    const ids=new Set((D.props||[]).map(p=>String(p.id))), ps=(D.props||[]).map(p=>[v4Esc(p.nom),v55Tot(l=>l.pid===String(p.id)).ing]), sp=v55Tot(l=>!ids.has(l.pid)).ing; if(sp>0.004) ps.push(['Sin piso',sp]);
+    if($i('inf-pisos')) $i('inf-pisos').innerHTML='<div class="card-title">💳 Ingresos por piso</div>'+(ps.length?ps.map(x=>bar(x[0],x[1],T.ing,'var(--gn)')).join(''):'<div class="empty" style="padding:20px;"><p>Sin pisos</p></div>');
+    const cs=v41Conceptos(T).concat(T.int?[['Intereses de hipoteca',T.int]]:[],T.cuo?[['Cuotas de hipoteca sin desglosar',T.cuo]]:[]).sort((a,b)=>b[1]-a[1]);
+    if($i('inf-cats')) $i('inf-cats').innerHTML='<div class="card-title">📉 Gastos por categoría · '+eur(T.gas)+'</div>'+(cs.length?cs.map(x=>bar(v4Esc(x[0]),x[1],T.gas,'var(--rd)')).join(''):'<div class="empty" style="padding:20px;"><p>Sin gastos</p></div>')+(T.cap>0.004||T.inv>0.004?'<div style="font-size:11.5px;color:var(--ink2);line-height:1.55;margin-top:8px;">No son gasto: '+[T.cap>0.004?'🏠 '+eur(T.cap)+' de capital de hipoteca (la deuda baja lo mismo)':'',T.inv>0.004?'🔧 '+eur(T.inv)+' invertidos en los pisos':''].filter(Boolean).join(' · ')+'.</div>':'');
+  }catch(e){ console.warn('v55 informes',e); } return r; }; })(rInfs);
+try{ RENDERS.hist=rHist; RENDERS.informes=rInfs; }catch(e){}
+
+// ── Gastos: la hipoteca, en dos ──
+function v55Tots(ts){ const out=[]; ts.forEach(x=>{ if(x.c!=='Hipoteca'){ out.push(x); return; } let c=0; (D.gastos||[]).forEach(g=>{ if(v55EsCap(g)) c+=+g.imp||0; }); c=v55R(c); const i=v55R(x.t-c); if(i>0.004) out.push({c:'🏦 Intereses de hipoteca',t:i}); if(c>0.004) out.push({c:'🏠 Capital devuelto (patrimonio, no es gasto)',t:c,no:true}); }); return out; }
+
+// ── Calculadora de pisos: primer año de la hipoteca, intereses y capital por separado ──
+// La valoración (⭐ ✅ 🔵…) sigue usando lo que queda en dinero tras las cuotas: sus umbrales se pensaron para eso
+function v55Pot(x){ const C=(+x.p||0)*((+x.fi||95)/100), i=(+x.ti||0)/1200, n=(+x.pl||0)*12, cuo=i>0&&n>0?C*i/(1-Math.pow(1+i,-n)):0; let pend=C, int=0; if(cuo) for(let m=0;m<12&&m<n;m++){ const q=pend*i; int+=q; pend-=cuo-q; }
+  const caja=+x.ebitda||0, a=cuo*12, eb=caja+a, ben=eb-int; return {eb, int, cap:a-int, ben, caja, inv:+x.inv||0, roce:x.inv>0?ben/x.inv*100:0, roceC:x.inv>0?caja/x.inv*100:0}; }
+
+// ── PDF: Helvetica (WinAnsi) sí dibuja €, guiones, comillas y puntos suspensivos; antes salían como «?» ──
+limpiarTexto=function(s){ return String(s||'').replace(/\u2212/g,'-').replace(/\u2192/g,'>').replace(/[\u00a0\u202f\u2009]/g,' ').replace(/[^\x00-\xFF\u20AC\u2013\u2014\u2018\u2019\u201C\u201D\u2022\u2026]/g,'?'); };
 
 
 </script>
